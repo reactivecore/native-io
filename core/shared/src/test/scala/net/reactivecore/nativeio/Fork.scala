@@ -20,9 +20,16 @@ final class Fork[A](body: => A) {
     result.getOrElse(throw new AssertionError(s"Fork did not finish within ${Fork.TimeoutMillis} ms"))
   }
 
-  /** Waits until the thread is blocked. */
+  /** Waits until the thread is blocked; fails when it ends or does not block within `Fork.TimeoutMillis`. */
   def awaitParked(): Unit = {
+    val deadline = System.currentTimeMillis() + Fork.TimeoutMillis
     while (thread.getState != Thread.State.WAITING) {
+      if (!thread.isAlive) {
+        throw new AssertionError(s"Fork ended instead of blocking: $result")
+      }
+      if (System.currentTimeMillis() > deadline) {
+        throw new AssertionError(s"Fork did not block within ${Fork.TimeoutMillis} ms")
+      }
       Thread.sleep(1)
     }
   }

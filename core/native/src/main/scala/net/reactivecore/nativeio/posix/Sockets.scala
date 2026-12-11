@@ -51,14 +51,14 @@ private[nativeio] object Sockets {
     Errno.check(fcntl(fd, F_SETFL, flags | O_NONBLOCK), "fcntl")
     Errno.check(fcntl(fd, F_SETFD, FD_CLOEXEC), "fcntl")
     if (LinktimeInfo.isApple) {
-      setOption(fd, SOL_SOCKET, AppleNoSigPipe, 1)
+      setOption(fd, level = SOL_SOCKET, name = AppleNoSigPipe, value = 1)
     }
   }
 
   def configure(fd: Int, options: ConnectionOptions): Unit = {
-    setOption(fd, IPPROTO_TCP, TCP_NODELAY, if (options.tcpNoDelay) 1 else 0)
-    options.sendBufferSize.foreach(setOption(fd, SOL_SOCKET, SO_SNDBUF, _))
-    options.receiveBufferSize.foreach(setOption(fd, SOL_SOCKET, SO_RCVBUF, _))
+    setOption(fd, level = IPPROTO_TCP, name = TCP_NODELAY, value = if (options.tcpNoDelay) 1 else 0)
+    options.sendBufferSize.foreach(size => setOption(fd, level = SOL_SOCKET, name = SO_SNDBUF, value = size))
+    options.receiveBufferSize.foreach(size => setOption(fd, level = SOL_SOCKET, name = SO_RCVBUF, value = size))
   }
 
   def setOption(fd: Int, level: Int, name: Int, value: Int): Unit = {
@@ -68,11 +68,9 @@ private[nativeio] object Sockets {
   }
 
   def localAddress(fd: Int): InetSocketAddress = {
-    address("getsockname")((address, length) => getsockname(fd, address, length))
-  }
-
-  def remoteAddress(fd: Int): InetSocketAddress = {
-    address("getpeername")((address, length) => getpeername(fd, address, length))
+    val buffer = new AddressBuffer()
+    Errno.check(buffer.receive((address, length) => getsockname(fd, address, length)), "getsockname")
+    buffer.decode()
   }
 
   private def open(family: Int): Int = {
@@ -85,13 +83,5 @@ private[nativeio] object Sockets {
         throw e
     }
     fd
-  }
-
-  private def address(operation: String)(query: (Ptr[sockaddr], Ptr[socklen_t]) => CInt): InetSocketAddress = {
-    val storage = stackalloc[sockaddr_storage]()
-    val length  = stackalloc[socklen_t]()
-    !length = sizeof[sockaddr_storage].toUInt
-    Errno.check(query(storage.asInstanceOf[Ptr[sockaddr]], length), operation)
-    SocketAddresses.decode(storage)
   }
 }

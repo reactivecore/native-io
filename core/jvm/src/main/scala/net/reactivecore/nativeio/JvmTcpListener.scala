@@ -1,7 +1,10 @@
 package net.reactivecore.nativeio
 
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.channels.ServerSocketChannel
+
+import scala.annotation.tailrec
 
 import net.reactivecore.nativeio.poll.Interest
 
@@ -10,20 +13,27 @@ private[nativeio] final class JvmTcpListener(channel: ServerSocketChannel, optio
 
   val localAddress: InetSocketAddress = channel.getLocalAddress.asInstanceOf[InetSocketAddress]
 
+  /** Accepts the next connection; skips one whose setup fails, such as one the client already reset. */
+  @tailrec
   def accept(): TcpConnection = {
-    var accepted = channel.accept()
+    var accepted   = channel.accept()
     while (accepted == null) {
       TcpPlatform.poller.await(channel, Interest.Read)
       accepted = channel.accept()
     }
-    try {
-      accepted.configureBlocking(false)
-      TcpPlatform.configure(accepted, options)
-      new JvmTcpConnection(accepted)
-    } catch {
-      case e: Throwable =>
-        accepted.close()
-        throw e
+    val connection =
+      try {
+        accepted.configureBlocking(false)
+        TcpPlatform.configure(accepted, options)
+        Some(new JvmTcpConnection(accepted))
+      } catch {
+        case _: IOException =>
+          accepted.close()
+          None
+      }
+    connection match {
+      case Some(connection) => connection
+      case None             => accept()
     }
   }
 

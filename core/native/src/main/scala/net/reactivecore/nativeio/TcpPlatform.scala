@@ -13,11 +13,13 @@ private[nativeio] object TcpPlatform {
 
   def bind(host: String, port: Int, options: ListenOptions): TcpListener = {
     Sockets.withPassiveSocket(host, port) { (fd, address) =>
-      Sockets.setOption(fd, SOL_SOCKET, SO_REUSEADDR, if (options.reuseAddress) 1 else 0)
+      Sockets.setOption(fd, level = SOL_SOCKET, name = SO_REUSEADDR, value = if (options.reuseAddress) 1 else 0)
       if (address.ai_family == AF_INET6) {
-        Sockets.setOption(fd, IPPROTO_IPV6, IPV6_V6ONLY, 0)
+        Sockets.setOption(fd, level = IPPROTO_IPV6, name = IPV6_V6ONLY, value = 0)
       }
-      options.connection.receiveBufferSize.foreach(Sockets.setOption(fd, SOL_SOCKET, SO_RCVBUF, _))
+      options.connection.receiveBufferSize.foreach { size =>
+        Sockets.setOption(fd, level = SOL_SOCKET, name = SO_RCVBUF, value = size)
+      }
       Errno.check(bindSocket(fd, address.ai_addr, address.ai_addrlen), s"bind $host:$port")
       Errno.check(listen(fd, options.backlog), "listen")
       new NativeTcpListener(new Descriptor(fd, poller), options.connection)

@@ -72,7 +72,8 @@ client takes one argument: chain commands as `sbt "clean; test"`.
   notes. A comment with "so that", "because", "in order to", "to avoid" is rewritten or deleted.
 - Comment the generic case, not today's call sites or platforms.
 - Don't restate the code; don't duplicate docs — link to the canonical source in one line.
-- Public items carry a doc comment that starts with a verb ("Parks the current thread until …").
+- Public items carry a doc comment. A method's starts with a verb ("Accepts the next connection
+  …"); a type's or constant's says what it is ("A listening TCP socket.").
   Public operations name what they throw and when.
 - Public docs describe behaviour, not implementation details: no poller, backend or system call
   in them.

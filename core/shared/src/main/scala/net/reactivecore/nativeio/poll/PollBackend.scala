@@ -8,4 +8,7 @@ private[nativeio] trait PollBackend[H] {
 
   /** Waits for notifications and reports each to `ready`; called by the poller thread only. */
   def poll(ready: (H, Boolean, Boolean) => Unit): Unit
+
+  /** Lets go of `handle`, which is closed or about to be. */
+  def released(handle: H): Unit = ()
 }

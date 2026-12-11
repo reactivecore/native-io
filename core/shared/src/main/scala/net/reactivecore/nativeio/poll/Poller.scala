@@ -18,10 +18,10 @@ private[nativeio] final class Poller[H](backend: PollBackend[H], name: String) {
   Thread.ofPlatform().daemon().name(name).start(() => run())
 
   /**
-   * Parks the current thread until `handle` may be ready for `interest`.
+   * Parks the current thread until `handle` may be ready for `interest`; several threads may await the same.
    *
-   * Throws `InterruptedException` when the thread is interrupted, `AsynchronousCloseException` when the handle is
-   * closed meanwhile, and `IllegalStateException` when another thread already awaits the same interest.
+   * Throws `InterruptedException` when the thread is interrupted and `AsynchronousCloseException` when the handle is
+   * closed meanwhile.
    */
   def await(handle: H, interest: Interest): Unit = {
     val waiter = register(handle, interest)
@@ -47,9 +47,12 @@ private[nativeio] final class Poller[H](backend: PollBackend[H], name: String) {
     slots.clear()
   }
 
-  /** Forgets `handle`; call it right before the operating system releases the handle. */
-  def closed(handle: H): Unit = lock.synchronized {
-    handles.remove(handle)
+  /** Forgets `handle` once the operating system releases it, or right before. */
+  def closed(handle: H): Unit = {
+    lock.synchronized {
+      handles.remove(handle)
+    }
+    backend.released(handle)
   }
 
   private def register(handle: H, interest: Interest): Waiter = lock.synchronized {
@@ -60,16 +63,13 @@ private[nativeio] final class Poller[H](backend: PollBackend[H], name: String) {
     if (slots.closing) {
       throw new AsynchronousCloseException()
     }
-    if (slots(interest).isDefined) {
-      throw new IllegalStateException(s"Another thread already awaits $interest")
-    }
     val waiter = new Waiter(Thread.currentThread())
-    slots(interest) = Some(waiter)
+    slots(interest) = waiter :: slots(interest)
     try {
       arm(handle, slots)
     } catch {
       case e: Throwable =>
-        slots(interest) = None
+        slots(interest) = slots(interest).filterNot(_ eq waiter)
         dropIfIdle(handle, slots)
         throw e
     }
@@ -79,9 +79,7 @@ private[nativeio] final class Poller[H](backend: PollBackend[H], name: String) {
   private def cancel(handle: H, waiter: Waiter): Unit = lock.synchronized {
     handles.get(handle).foreach { slots =>
       Interest.values.foreach { interest =>
-        if (slots(interest).contains(waiter)) {
-          slots(interest) = None
-        }
+        slots(interest) = slots(interest).filterNot(_ eq waiter)
       }
       dropIfIdle(handle, slots)
     }
@@ -127,11 +125,11 @@ private[nativeio] final class Poller[H](backend: PollBackend[H], name: String) {
 
   private def wake(slots: Slots, interest: Interest): Unit = {
     slots(interest).foreach(finish(_, Outcome.Ready))
-    slots(interest) = None
+    slots(interest) = Nil
   }
 
   private def arm(handle: H, slots: Slots): Unit = {
-    backend.arm(handle, read = slots.read.isDefined, write = slots.write.isDefined)
+    backend.arm(handle, read = slots.read.nonEmpty, write = slots.write.nonEmpty)
   }
 
   private def dropIfIdle(handle: H, slots: Slots): Unit = {
@@ -160,24 +158,24 @@ private final class Waiter(val thread: Thread) {
 }
 
 private final class Slots {
-  var read: Option[Waiter]  = None
-  var write: Option[Waiter] = None
-  var closing: Boolean      = false
+  var read: List[Waiter]  = Nil
+  var write: List[Waiter] = Nil
+  var closing: Boolean    = false
 
-  def apply(interest: Interest): Option[Waiter] = interest match {
+  def apply(interest: Interest): List[Waiter] = interest match {
     case Interest.Read  => read
     case Interest.Write => write
   }
 
-  def update(interest: Interest, waiter: Option[Waiter]): Unit = interest match {
-    case Interest.Read  => read = waiter
-    case Interest.Write => write = waiter
+  def update(interest: Interest, waiters: List[Waiter]): Unit = interest match {
+    case Interest.Read  => read = waiters
+    case Interest.Write => write = waiters
   }
 
-  def waiters: List[Waiter] = read.toList ++ write.toList
+  def waiters: List[Waiter] = read ++ write
 
   def clear(): Unit = {
-    read = None
-    write = None
+    read = Nil
+    write = Nil
   }
 }

@@ -27,4 +27,7 @@ case class ConnectionOptions(
     tcpNoDelay: Boolean = true,
     sendBufferSize: Option[Int] = None,
     receiveBufferSize: Option[Int] = None
-)
+) {
+  require(sendBufferSize.forall(_ > 0), s"Send buffer size must be positive: $sendBufferSize")
+  require(receiveBufferSize.forall(_ > 0), s"Receive buffer size must be positive: $receiveBufferSize")
+}

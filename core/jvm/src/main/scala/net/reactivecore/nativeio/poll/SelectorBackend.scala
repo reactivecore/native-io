@@ -5,7 +5,7 @@ import scala.collection.mutable.ArrayBuffer
 
 /** Notifies readiness of channels through a `java.nio` selector. */
 private[nativeio] final class SelectorBackend extends PollBackend[SelectableChannel] {
-  import SelectorBackend.*
+  import SelectorBackend._
 
   private val selector = Selector.open()
   private val selected = ArrayBuffer.empty[SelectionKey]
@@ -36,6 +36,9 @@ private[nativeio] final class SelectorBackend extends PollBackend[SelectableChan
     }
     selected.clear()
   }
+
+  /** Wakes the selector, which then releases the sockets of closed channels. */
+  override def released(handle: SelectableChannel): Unit = selector.wakeup()
 }
 
 private object SelectorBackend {

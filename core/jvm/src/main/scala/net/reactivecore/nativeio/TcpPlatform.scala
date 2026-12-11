@@ -1,6 +1,6 @@
 package net.reactivecore.nativeio
 
-import java.net.{InetSocketAddress, StandardSocketOptions}
+import java.net.{InetSocketAddress, StandardSocketOptions, UnknownHostException}
 import java.nio.channels.{NetworkChannel, SelectableChannel, ServerSocketChannel}
 
 import net.reactivecore.nativeio.poll.{Poller, SelectorBackend}
@@ -17,7 +17,11 @@ private[nativeio] object TcpPlatform {
       options.connection.receiveBufferSize.foreach { size =>
         channel.setOption(StandardSocketOptions.SO_RCVBUF, Int.box(size))
       }
-      channel.bind(new InetSocketAddress(host, port), options.backlog)
+      val address = new InetSocketAddress(host, port)
+      if (address.isUnresolved) {
+        throw new UnknownHostException(host)
+      }
+      channel.bind(address, options.backlog)
       new JvmTcpListener(channel, options.connection)
     } catch {
       case e: Throwable =>
