@@ -3,7 +3,14 @@ import sbtcrossproject.CrossPlugin.autoImport.{CrossType, crossProject}
 ThisBuild / scalaVersion := "3.9.0"
 ThisBuild / organization := "net.reactivecore"
 
-ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-Wunused:all", "-Werror")
+ThisBuild / scalacOptions ++= Seq(
+  "-deprecation",
+  "-feature",
+  "-Wunused:all",
+  "-Werror",
+  "-no-indent", // Braces instead of significant indentation
+  "-old-syntax" // Parentheses around conditions instead of `then` / `do`
+)
 
 lazy val root = rootProject
   .aggregate(core.jvm, core.native)
@@ -16,9 +23,11 @@ lazy val core = crossProject(JVMPlatform, NativePlatform)
   .crossType(CrossType.Full)
   .in(file("core"))
   .settings(
-    name := "rc-native-io",
+    name                                   := "rc-native-io",
     libraryDependencies += "org.scalameta" %% "munit" % "1.3.6" % Test
   )
   .jvmSettings(
     Test / fork := true
   )
+
+addCommandAlias("lint", "scalafmtAll; scalafmtSbt")
