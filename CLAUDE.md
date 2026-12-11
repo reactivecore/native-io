@@ -1,8 +1,8 @@
 # rc-native-io — project rules
 
 Scala library for IO routines backed by virtual threads: a call that would block parks the
-virtual thread, and a poller thread wakes it. Backends: kqueue (macOS) and epoll (Linux) on
-Scala Native, `java.nio` on the JVM, so that the same tests pass on both. Its first user is
+virtual thread instead of an OS thread. Backends: kqueue (macOS) and epoll (Linux) on Scala
+Native, `java.nio` on the JVM, so that the same tests pass on both. Its first user is
 the direct-style tapir server of scivolo
 ([reactivecore/scala-interpreter#813](https://gitlab.rcxt.de/reactivecore/scala-interpreter/-/work_items/813)),
 so the library must later also compile with scivolo. Until then it builds with Scala 3.9.x.
@@ -20,9 +20,11 @@ sbt test                 # JVM and Native
 sbt coreJVM/test         # JVM only
 sbt coreNative/test      # Native only
 sbt "coreJVM/testOnly net.reactivecore.nativeio.VirtualThreadSpec"
+sbt lint                 # scalafmt, required before committing
 ```
 
-`sbt test` must pass before every commit. All warnings are errors.
+`sbt lint` and `sbt test` must pass before every commit. All warnings are errors. sbt 2's thin
+client takes one argument: chain commands as `sbt "clean; test"`.
 
 ## Platforms
 
@@ -53,6 +55,10 @@ sbt "coreJVM/testOnly net.reactivecore.nativeio.VirtualThreadSpec"
 
 ### Scala
 
+- Old syntax, as in the sshforward app: braces, `if (…)` / `while (…)`, `new` for classes,
+  `with` for mixins, `import a._`. The compiler enforces braces and conditions (`-no-indent`,
+  `-old-syntax`).
+- Scala Native has no `java.time`; shared code avoids it.
 - Methods have an explicit return type.
 - All warnings are errors: no unused imports or values.
 - Deprecated APIs are errors.
@@ -66,8 +72,11 @@ sbt "coreJVM/testOnly net.reactivecore.nativeio.VirtualThreadSpec"
   notes. A comment with "so that", "because", "in order to", "to avoid" is rewritten or deleted.
 - Comment the generic case, not today's call sites or platforms.
 - Don't restate the code; don't duplicate docs — link to the canonical source in one line.
-- Public items carry a doc comment that starts with a verb ("Parks the current thread until …").
+- Public items carry a doc comment. A method's starts with a verb ("Accepts the next connection
+  …"); a type's or constant's says what it is ("A listening TCP socket.").
   Public operations name what they throw and when.
+- Public docs describe behaviour, not implementation details: no poller, backend or system call
+  in them.
 - Rationale goes in `docs/adr/`, one decision per file, at most one screen, sections `Status`,
   `Context`, `Decision`, `Consequences`. An ADR records a decision and the alternative it rules
   out, never the implementation.
