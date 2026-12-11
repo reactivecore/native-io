@@ -12,6 +12,7 @@ trait TcpConnection extends Connection {
   def remoteAddress: InetSocketAddress
 }
 
+/** Opens TCP connections. */
 object TcpConnection {
 
   /**

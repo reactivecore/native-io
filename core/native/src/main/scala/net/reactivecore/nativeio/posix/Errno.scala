@@ -1,10 +1,10 @@
 package net.reactivecore.nativeio.posix
 
 import java.io.IOException
-import java.net.{BindException, ConnectException}
+import java.net.{BindException, ConnectException, NoRouteToHostException, SocketException}
 
 import scala.scalanative.libc.{errno => libcErrno, string}
-import scala.scalanative.posix.errno.{EADDRINUSE, EAGAIN, ECONNREFUSED, EWOULDBLOCK}
+import scala.scalanative.posix.errno.{EADDRINUSE, EAGAIN, ECONNREFUSED, EHOSTUNREACH, ETIMEDOUT, EWOULDBLOCK}
 import scala.scalanative.unsafe.fromCString
 
 /** Turns failed system calls into exceptions. */
@@ -20,12 +20,21 @@ private[nativeio] object Errno {
 
   def exception(operation: String, code: Int): IOException = {
     val message = s"$operation: ${fromCString(string.strerror(code))}"
-    if (code == EADDRINUSE) {
-      new BindException(message)
-    } else if (code == ECONNREFUSED) {
+    if (code == EADDRINUSE) new BindException(message) else new IOException(message)
+  }
+
+  /**
+   * Returns the exception for a failed connect: `ConnectException` when refused or timed out, `NoRouteToHostException`
+   * when the host is unreachable, otherwise `SocketException`.
+   */
+  def connectException(operation: String, code: Int): IOException = {
+    val message = s"$operation: ${fromCString(string.strerror(code))}"
+    if (code == ECONNREFUSED || code == ETIMEDOUT) {
       new ConnectException(message)
+    } else if (code == EHOSTUNREACH) {
+      new NoRouteToHostException(message)
     } else {
-      new IOException(message)
+      new SocketException(message)
     }
   }
 

@@ -6,16 +6,19 @@ import scala.util.Using
 /** Opens listeners and connections for tests and moves bytes over them. */
 object TestConnections {
 
+  /** Runs `body` with a listener on a free port of `host`, closing it afterwards. */
   def withListener[A](host: String = "127.0.0.1", options: ListenOptions = ListenOptions())(
       body: TcpListener => A
   ): A = {
     Using.resource(TcpListener.bind(host, 0, options))(body)
   }
 
+  /** Connects to the port of `listener` on `host`. */
   def connect(listener: TcpListener, host: String = "127.0.0.1"): TcpConnection = {
     TcpConnection.connect(host, listener.localAddress.getPort)
   }
 
+  /** Writes all of `bytes`. */
   def writeAll(writer: ByteWriter, bytes: Array[Byte]): Unit = writer.write(bytes, 0, bytes.length)
 
   /** Reads one byte; fails at the end of the stream. */
@@ -27,6 +30,7 @@ object TestConnections {
     buffer(0)
   }
 
+  /** Reads until the end of the stream. */
   def readAll(reader: ByteReader): Array[Byte] = {
     val result = new ByteArrayOutputStream()
     val buffer = new Array[Byte](1024)

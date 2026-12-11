@@ -1,7 +1,13 @@
 package net.reactivecore.nativeio
 
-import java.net.{InetSocketAddress, StandardSocketOptions, UnknownHostException}
-import java.nio.channels.{NetworkChannel, SelectableChannel, ServerSocketChannel, SocketChannel}
+import java.net.{InetSocketAddress, SocketException, StandardSocketOptions, UnknownHostException}
+import java.nio.channels.{
+  NetworkChannel,
+  SelectableChannel,
+  ServerSocketChannel,
+  SocketChannel,
+  UnsupportedAddressTypeException
+}
 
 import net.reactivecore.nativeio.poll.{Interest, Poller, SelectorBackend}
 
@@ -44,8 +50,17 @@ private[nativeio] object TcpPlatform {
     } catch {
       case e: Throwable =>
         close(channel)
-        throw e
+        throw connectFailure(e, address)
     }
+  }
+
+  /** Returns `failure` as an `IOException` when the address cannot be used, else unchanged. */
+  private def connectFailure(failure: Throwable, address: InetSocketAddress): Throwable = failure match {
+    case _: UnsupportedAddressTypeException =>
+      val unsupported = new SocketException(s"connect $address: Address family not supported")
+      unsupported.initCause(failure)
+      unsupported
+    case other                              => other
   }
 
   def configure(channel: NetworkChannel, options: ConnectionOptions): Unit = {

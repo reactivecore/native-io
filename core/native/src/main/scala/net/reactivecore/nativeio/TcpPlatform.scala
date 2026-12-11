@@ -2,7 +2,7 @@ package net.reactivecore.nativeio
 
 import java.net.{Inet4Address, InetSocketAddress}
 
-import scala.scalanative.posix.errno.{EINPROGRESS, EINTR}
+import scala.scalanative.posix.errno.{EINPROGRESS, EINTR, ENOTCONN}
 import scala.scalanative.posix.netinet.in.{IPPROTO_IPV6, IPV6_V6ONLY}
 import scala.scalanative.posix.netdbOps._
 import scala.scalanative.posix.sys.socket.{
@@ -60,7 +60,7 @@ private[nativeio] object TcpPlatform {
     if (target.send((pointer, length) => connectSocket(fd, pointer, length)) < 0) {
       val code = Errno.current
       if (code != EINPROGRESS && code != EINTR) {
-        throw Errno.exception(s"connect $address", code)
+        throw Errno.connectException(s"connect $address", code)
       }
       while (!connected(fd, address)) {
         poller.await(fd, Interest.Write)
@@ -68,12 +68,20 @@ private[nativeio] object TcpPlatform {
     }
   }
 
-  /** Returns whether a pending connection is established; throws its error when it failed. */
+  /** Returns whether a pending connection is established, false while it is pending; throws when it failed. */
   private def connected(fd: Int, address: InetSocketAddress): Boolean = {
     val error = Sockets.intOption(fd, level = SOL_SOCKET, name = SO_ERROR)
     if (error != 0) {
-      throw Errno.exception(s"connect $address", error)
+      throw Errno.connectException(s"connect $address", error)
     }
-    new AddressBuffer().receive((pointer, length) => getpeername(fd, pointer, length)) == 0
+    if (new AddressBuffer().receive((pointer, length) => getpeername(fd, pointer, length)) == 0) {
+      true
+    } else {
+      val code = Errno.current
+      if (code != ENOTCONN) {
+        throw Errno.connectException(s"connect $address", code)
+      }
+      false
+    }
   }
 }
