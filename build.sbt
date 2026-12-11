@@ -31,3 +31,4 @@ lazy val core = crossProject(JVMPlatform, NativePlatform)
   )
 
 addCommandAlias("lint", "scalafmtAll; scalafmtSbt")
+addCommandAlias("lintCheck", "scalafmtCheckAll; scalafmtSbtCheck")

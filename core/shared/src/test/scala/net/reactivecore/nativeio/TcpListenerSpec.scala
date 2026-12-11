@@ -3,7 +3,7 @@ package net.reactivecore.nativeio
 import java.io.ByteArrayOutputStream
 import java.net.{BindException, Inet4Address, Inet6Address, Socket, UnknownHostException}
 import java.nio.channels.{AsynchronousCloseException, ClosedChannelException}
-import scala.util.Using
+import scala.util.{Try, Using}
 
 class TcpListenerSpec extends munit.FunSuite {
 
@@ -124,15 +124,24 @@ class TcpListenerSpec extends munit.FunSuite {
     TcpListener.bind("127.0.0.1", listener.localAddress.getPort).close()
   }
 
-  test("a dual-stack listener accepts IPv4 and IPv6 clients with their address family") {
+  test("a dual-stack listener accepts IPv4 clients with an IPv4 address") {
     withListener(host = "::") { listener =>
       Using.Manager { use =>
         use(connect(listener, "127.0.0.1"))
-        val ipv4 = use(new Fork(listener.accept()).join().toTry.get)
-        assert(ipv4.remoteAddress.getAddress.isInstanceOf[Inet4Address])
-        use(connect(listener, "::1"))
-        val ipv6 = use(new Fork(listener.accept()).join().toTry.get)
-        assert(ipv6.remoteAddress.getAddress.isInstanceOf[Inet6Address])
+        val accepted = use(new Fork(listener.accept()).join().toTry.get)
+        assert(accepted.remoteAddress.getAddress.isInstanceOf[Inet4Address])
+      }.get
+    }
+  }
+
+  test("a dual-stack listener accepts IPv6 clients with an IPv6 address") {
+    withListener(host = "::") { listener =>
+      val client = Try(connect(listener, "::1"))
+      assume(client.isSuccess, s"The java.net client cannot reach ::1 here: ${client.failed.toOption}")
+      Using.Manager { use =>
+        use(client.get)
+        val accepted = use(new Fork(listener.accept()).join().toTry.get)
+        assert(accepted.remoteAddress.getAddress.isInstanceOf[Inet6Address])
       }.get
     }
   }

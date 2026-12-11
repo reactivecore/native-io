@@ -21,7 +21,12 @@ sbt coreJVM/test         # JVM only
 sbt coreNative/test      # Native only
 sbt "coreJVM/testOnly net.reactivecore.nativeio.VirtualThreadSpec"
 sbt lint                 # scalafmt, required before committing
+sbt lintCheck            # formatting check without changes, as CI runs it
 ```
+
+CI (`.gitlab-ci.yml`) runs `lintCheck` and `test` on Linux (image from `ci/Dockerfile`) and on
+the `macos` runner. To run the Linux job locally:
+`docker build -f ci/Dockerfile -t rc-native-io-builder . && docker run --rm -v "$PWD":/src:ro rc-native-io-builder sh -c 'cp -r /src /work && cd /work && rm -rf target project/target tmp && sbt --server --batch "lintCheck; test"'`.
 
 `sbt lint` and `sbt test` must pass before every commit. All warnings are errors. sbt 2's thin
 client takes one argument: chain commands as `sbt "clean; test"`.
