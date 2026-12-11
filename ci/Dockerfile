@@ -1,0 +1,14 @@
+FROM debian:trixie-slim AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN printf 'path-exclude /usr/share/doc/*\npath-exclude /usr/share/man/*\npath-exclude /usr/share/info/*\npath-exclude /usr/share/locale/*\n' \
+      > /etc/dpkg/dpkg.cfg.d/01-nodoc
+
+# OpenJDK runs sbt and the JVM tests; clang links the Scala Native tests.
+RUN apt-get update -yqq && apt-get install -yqq --no-install-recommends \
+        build-essential clang curl ca-certificates git openjdk-25-jdk-headless \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+COPY ci/fetch-sbt.sh /tmp/fetch-sbt.sh
+RUN /tmp/fetch-sbt.sh /opt && ln -s /opt/sbt/bin/sbt /usr/local/bin/sbt && rm /tmp/fetch-sbt.sh

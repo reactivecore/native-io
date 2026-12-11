@@ -1,0 +1,101 @@
+workflow:
+  auto_cancel:
+    on_new_commit: interruptible
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE =~ /^(web|api)$/
+    - when: never
+
+variables:
+  FF_USE_FASTZIP: "true"
+  CACHE_COMPRESSION_LEVEL: "fastest"
+  COURSIER_CACHE: ${CI_PROJECT_DIR}/.cache/coursier
+  XDG_CACHE_HOME: ${CI_PROJECT_DIR}/.cache
+  SBT_OPTS: -Dsbt.boot.directory=${CI_PROJECT_DIR}/.cache/sbt-boot -Dsbt.ivy.home=${CI_PROJECT_DIR}/.cache/ivy2
+  CI_IMAGE: $CI_REGISTRY_IMAGE/builder:$BUILDER_TAG
+
+stages:
+  - prepare
+  - test
+
+# Builds ci/Dockerfile into builder:sha-<hash of the Dockerfile and ci/fetch-sbt.sh> unless the
+# registry has it.
+build-image:
+  stage: prepare
+  interruptible: true
+  image:
+    name: quay.io/containers/aio:latest
+    entrypoint: [""]
+  variables:
+    STORAGE_DRIVER: overlay
+    BUILDAH_FORMAT: docker
+    REGISTRY_AUTH_FILE: /tmp/auth.json
+  script:
+    - HASH=$(cat ci/Dockerfile ci/fetch-sbt.sh | sha256sum | cut -c1-12)
+    - export BUILDER_TAG="sha-${HASH}"
+    - echo "BUILDER_TAG=${BUILDER_TAG}" > builder_tag.env
+    - cat builder_tag.env
+    - mkdir -p /etc/containers/registries.conf.d
+    - echo 'short-name-mode = "permissive"' > /etc/containers/registries.conf.d/00-shortnames.conf
+    - buildah login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - |
+      image="${CI_REGISTRY_IMAGE}/builder:${BUILDER_TAG}"
+      if skopeo inspect --raw --retry-times 3 "docker://${image}" >/dev/null; then
+        echo "Image already exists — skipping build."
+        exit 0
+      fi
+      buildah bud --layers -f ci/Dockerfile -t "$image" "$CI_PROJECT_DIR"
+      buildah push --retry 3 "$image"
+  artifacts:
+    reports:
+      dotenv: builder_tag.env
+
+.sbt_cache_paths: &sbt_cache_paths
+  - .cache/coursier
+  - .cache/sbt-boot
+  - .cache/ivy2/cache
+
+# Caches are pushed on main only; merge requests pull them.
+.test:
+  stage: test
+  interruptible: true
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        CACHE_POLICY: pull-push
+    - when: on_success
+      variables:
+        CACHE_POLICY: pull
+  script:
+    - java -version && clang --version
+    - sbt --server --batch "lintCheck; test"
+
+test:linux:
+  extends: .test
+  image: ${CI_IMAGE}
+  needs:
+    - job: build-image
+      artifacts: true
+  cache:
+    - key: rc-native-io-sbt-linux
+      paths: *sbt_cache_paths
+      policy: $CACHE_POLICY
+
+# Native shell runner: `image:` is ignored, the runner provides a JDK and clang; sbt comes from
+# ci/fetch-sbt.sh.
+test:macos:
+  extends: .test
+  tags: [ "macos" ]
+  needs: []
+  cache:
+    - key: rc-native-io-sbt-macos
+      paths: *sbt_cache_paths
+      policy: $CACHE_POLICY
+    - key:
+        prefix: rc-native-io-tools-macos
+        files: [ci/fetch-sbt.sh]
+      paths: [tmp/tools]
+  before_script:
+    - ci/fetch-sbt.sh
+    - export PATH="$CI_PROJECT_DIR/tmp/tools/sbt/bin:$PATH"
