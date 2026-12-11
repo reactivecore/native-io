@@ -1,9 +1,9 @@
 package net.reactivecore.nativeio
 
 import java.net.{InetSocketAddress, StandardSocketOptions, UnknownHostException}
-import java.nio.channels.{NetworkChannel, SelectableChannel, ServerSocketChannel}
+import java.nio.channels.{NetworkChannel, SelectableChannel, ServerSocketChannel, SocketChannel}
 
-import net.reactivecore.nativeio.poll.{Poller, SelectorBackend}
+import net.reactivecore.nativeio.poll.{Interest, Poller, SelectorBackend}
 
 private[nativeio] object TcpPlatform {
 
@@ -26,6 +26,24 @@ private[nativeio] object TcpPlatform {
     } catch {
       case e: Throwable =>
         channel.close()
+        throw e
+    }
+  }
+
+  def connect(address: InetSocketAddress, options: ConnectionOptions): TcpConnection = {
+    val channel = SocketChannel.open()
+    try {
+      channel.configureBlocking(false)
+      configure(channel, options)
+      if (!channel.connect(address)) {
+        while (!channel.finishConnect()) {
+          poller.await(channel, Interest.Write)
+        }
+      }
+      new JvmTcpConnection(channel)
+    } catch {
+      case e: Throwable =>
+        close(channel)
         throw e
     }
   }

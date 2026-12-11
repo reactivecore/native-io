@@ -1,0 +1,40 @@
+package net.reactivecore.nativeio
+
+import java.io.ByteArrayOutputStream
+import scala.util.Using
+
+/** Opens listeners and connections for tests and moves bytes over them. */
+object TestConnections {
+
+  def withListener[A](host: String = "127.0.0.1", options: ListenOptions = ListenOptions())(
+      body: TcpListener => A
+  ): A = {
+    Using.resource(TcpListener.bind(host, 0, options))(body)
+  }
+
+  def connect(listener: TcpListener, host: String = "127.0.0.1"): TcpConnection = {
+    TcpConnection.connect(host, listener.localAddress.getPort)
+  }
+
+  def writeAll(writer: ByteWriter, bytes: Array[Byte]): Unit = writer.write(bytes, 0, bytes.length)
+
+  /** Reads one byte; fails at the end of the stream. */
+  def readByte(reader: ByteReader): Byte = {
+    val buffer = new Array[Byte](1)
+    if (reader.read(buffer, 0, 1) < 0) {
+      throw new AssertionError("Unexpected end of stream")
+    }
+    buffer(0)
+  }
+
+  def readAll(reader: ByteReader): Array[Byte] = {
+    val result = new ByteArrayOutputStream()
+    val buffer = new Array[Byte](1024)
+    var count  = reader.read(buffer, 0, buffer.length)
+    while (count >= 0) {
+      result.write(buffer, 0, count)
+      count = reader.read(buffer, 0, buffer.length)
+    }
+    result.toByteArray
+  }
+}

@@ -1,11 +1,25 @@
 package net.reactivecore.nativeio
 
+import java.net.{Inet4Address, InetSocketAddress}
+
+import scala.scalanative.posix.errno.{EINPROGRESS, EINTR}
 import scala.scalanative.posix.netinet.in.{IPPROTO_IPV6, IPV6_V6ONLY}
 import scala.scalanative.posix.netdbOps._
-import scala.scalanative.posix.sys.socket.{AF_INET6, SOL_SOCKET, SO_RCVBUF, SO_REUSEADDR, bind => bindSocket, listen}
+import scala.scalanative.posix.sys.socket.{
+  AF_INET,
+  AF_INET6,
+  SOL_SOCKET,
+  SO_ERROR,
+  SO_RCVBUF,
+  SO_REUSEADDR,
+  bind => bindSocket,
+  connect => connectSocket,
+  getpeername,
+  listen
+}
 
-import net.reactivecore.nativeio.poll.{NativePolling, Poller}
-import net.reactivecore.nativeio.posix.{Descriptor, Errno, Sockets}
+import net.reactivecore.nativeio.poll.{Interest, NativePolling, Poller}
+import net.reactivecore.nativeio.posix.{AddressBuffer, Descriptor, Errno, Sockets}
 
 private[nativeio] object TcpPlatform {
 
@@ -24,5 +38,42 @@ private[nativeio] object TcpPlatform {
       Errno.check(listen(fd, options.backlog), "listen")
       new NativeTcpListener(new Descriptor(fd, poller), options.connection)
     }
+  }
+
+  def connect(address: InetSocketAddress, options: ConnectionOptions): TcpConnection = {
+    val family     = if (address.getAddress.isInstanceOf[Inet4Address]) AF_INET else AF_INET6
+    val descriptor = new Descriptor(Sockets.open(family), poller)
+    try {
+      Sockets.configure(descriptor.fd, options)
+      descriptor.use(fd => establish(fd, address))
+      new NativeTcpConnection(descriptor, address)
+    } catch {
+      case e: Throwable =>
+        descriptor.close()
+        throw e
+    }
+  }
+
+  private def establish(fd: Int, address: InetSocketAddress): Unit = {
+    val target = new AddressBuffer()
+    target.store(address)
+    if (target.send((pointer, length) => connectSocket(fd, pointer, length)) < 0) {
+      val code = Errno.current
+      if (code != EINPROGRESS && code != EINTR) {
+        throw Errno.exception(s"connect $address", code)
+      }
+      while (!connected(fd, address)) {
+        poller.await(fd, Interest.Write)
+      }
+    }
+  }
+
+  /** Returns whether a pending connection is established; throws its error when it failed. */
+  private def connected(fd: Int, address: InetSocketAddress): Boolean = {
+    val error = Sockets.intOption(fd, level = SOL_SOCKET, name = SO_ERROR)
+    if (error != 0) {
+      throw Errno.exception(s"connect $address", error)
+    }
+    new AddressBuffer().receive((pointer, length) => getpeername(fd, pointer, length)) == 0
   }
 }

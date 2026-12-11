@@ -67,13 +67,22 @@ private[nativeio] object Sockets {
     Errno.check(setsockopt(fd, level, name, pointer, sizeof[CInt].toUInt), "setsockopt")
   }
 
+  def intOption(fd: Int, level: Int, name: Int): Int = {
+    val pointer = stackalloc[CInt]()
+    val length  = stackalloc[socklen_t]()
+    !length = sizeof[CInt].toUInt
+    Errno.check(getsockopt(fd, level, name, pointer, length), "getsockopt")
+    !pointer
+  }
+
   def localAddress(fd: Int): InetSocketAddress = {
     val buffer = new AddressBuffer()
     Errno.check(buffer.receive((address, length) => getsockname(fd, address, length)), "getsockname")
     buffer.decode()
   }
 
-  private def open(family: Int): Int = {
+  /** Opens a TCP socket of `family`, prepared as by `prepare`. */
+  def open(family: Int): Int = {
     val fd = Errno.check(socket(family, SOCK_STREAM, 0), "socket")
     try {
       prepare(fd)
