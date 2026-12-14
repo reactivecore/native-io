@@ -10,7 +10,7 @@ import net.reactivecore.nativeio.TestConnections.readAll
  * Messages from the [[https://github.com/nodejs/llhttp/tree/main/test test suite of llhttp]], with a `Host` header
  * added to requests.
  *
- * Copyright Fedor Indutny, 2018. Licensed under the MIT License, see `LICENSE-llhttp` in the test resources.
+ * Copyright Fedor Indutny, 2018. Licensed under the MIT License, see `docs/licenses/llhttp`.
  */
 class LlhttpSpec extends munit.FunSuite {
   private val start   = "PUT /url HTTP/1.1\r\nHost: x\r\n"

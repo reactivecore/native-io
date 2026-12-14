@@ -2,12 +2,12 @@
 
 ## Status
 
-Accepted (#12).
+Accepted.
 
 ## Context
 
-- The tapir server (#8) needs HTTP/1.1 on a `Connection`, blocking, on the JVM and Scala Native. Clients should be able
-  to use the same code.
+- The goal of this library, a direct-style server for tapir endpoints, needs HTTP/1.1 on a `Connection`, blocking, on
+  the JVM and Scala Native. Clients should be able to use the same code.
 - Existing implementations are JVM-only (Apache HttpCore, Helidon), built on an effect system (http4s Ember), or not
   available as a library (wvlet/uni). sttp leaves HTTP to libcurl on Scala Native.
 - Two parties that disagree about where a message ends allow request smuggling.
@@ -28,7 +28,7 @@ Accepted (#12).
 ## Consequences
 
 - Some peers that browsers or curl tolerate are refused, for example servers with an empty line before the status line.
-- A server cannot switch to another protocol yet; WebSockets (#13) need that.
+- A server cannot switch to another protocol yet; WebSockets need that.
 - HTTP/1.0 works, with one request per connection.
 - Trailers are checked and dropped; there is no way to read them.
 - `Transfer-Encoding` other than `chunked` is not supported; compression belongs into `Content-Encoding`.

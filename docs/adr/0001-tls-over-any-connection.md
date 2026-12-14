@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (#4).
+Accepted.
 
 ## Context
 
@@ -15,8 +15,7 @@ Accepted (#4).
 ## Decision
 
 1. The TLS library only encrypts and decrypts in memory. All I/O goes through a `Connection`, not through the library.
-2. macOS Native uses Secure Transport. Ruled out for now: Network.framework (#6), and OpenSSL, which macOS does not
-   ship.
+2. macOS Native uses Secure Transport. Ruled out for now: Network.framework, and OpenSSL, which macOS does not ship.
 3. The Security framework is loaded at runtime. Ruled out: linking it, which every user's build would have to configure.
 4. Reading never sends. An answer to a key update waits for the next write; a renegotiation is refused.
 5. `close` does not send a goodbye. Ruled out: sending one, which can block.
