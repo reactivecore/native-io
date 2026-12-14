@@ -12,8 +12,11 @@ performance.
 
 ## Build / test
 
-sbt 2 with Scala Native 0.5 and sbt-crossproject; one cross project `core`
-(`core/shared`, `core/jvm`, `core/native`), package `net.reactivecore.nativeio`.
+sbt 2 with Scala Native 0.5 and sbt-crossproject. Cross projects, each with `shared`, `jvm` and
+`native` directories as needed:
+
+- `core`: connections, listener, TLS; package `net.reactivecore.nativeio`.
+- `http`: HTTP/1.1 for servers and clients, on `core`; package `net.reactivecore.nativeio.http`.
 
 ```bash
 sbt test                 # JVM and Native
@@ -94,7 +97,7 @@ client takes one argument: chain commands as `sbt "clean; test"`.
 
 ## Tests
 
-- munit, in `core/shared/src/test` unless a test is about one platform only.
+- munit, in `shared/src/test` of the module unless a test is about one platform only.
 - Test invariants, samples and corner cases — never structure. A test that echoes a
   declaration back is deleted.
 - A test much larger than what it covers is a smell: shrink the test or fix the seam.
