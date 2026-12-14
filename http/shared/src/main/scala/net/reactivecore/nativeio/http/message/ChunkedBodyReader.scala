@@ -14,11 +14,15 @@ import net.reactivecore.nativeio.http.{HttpException, HttpLimits}
 private[message] final class ChunkedBodyReader(input: MessageInput, limits: HttpLimits) extends BodyReader {
   import ChunkedBodyReader._
 
-  private var next: Part        = Part.Size
+  private val trailers = new HeaderLines(input, limits.maxHeaders)
+
+  // Data of the current chunk, and the part to read once it is finished
   private var chunk: BodyReader = new FixedBodyReader(input, 0)
-  private var total             = 0L
-  private var extensionsTotal   = 0L
-  private var trailerLimit      = limits.maxHeaders
+  private var next: Part        = Part.Size
+
+  // Sizes of all chunks and lengths of all extensions so far
+  private var total           = 0L
+  private var extensionsTotal = 0L
 
   def isFinished: Boolean = next == Part.Nothing
 
@@ -47,12 +51,8 @@ private[message] final class ChunkedBodyReader(input: MessageInput, limits: Http
       next = if (size == 0) Part.Trailer else Part.DataEnd
       chunk = new FixedBodyReader(input, size)
     case Part.Trailer               =>
-      val line = HeadReader.readHeaderLine(input, trailerLimit)
-      if (line.isEmpty) {
+      if (trailers.next().isEmpty) {
         next = Part.Nothing
-      } else {
-        HeadReader.parseHeader(line)
-        trailerLimit -= HeadReader.lineSize(line)
       }
     case Part.Nothing | Part.Broken => ()
   }

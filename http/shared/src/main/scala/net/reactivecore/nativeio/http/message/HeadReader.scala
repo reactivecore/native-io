@@ -48,35 +48,9 @@ private[http] object HeadReader {
     }
   }
 
-  /** Reads one header line of at most `limit` bytes including CRLF; an empty line is always allowed. */
-  def readHeaderLine(input: MessageInput, limit: Int): String = {
-    input.readLine(math.max(limit - LineEndLength, 0), StatusCode.RequestHeaderFieldsTooLarge)
-  }
-
-  /** Returns the number of bytes `line` takes in a message. */
-  def lineSize(line: String): Int = line.length + LineEndLength
-
-  /** Returns the header in `line`. */
-  def parseHeader(line: String): Header = {
-    val colon = line.indexOf(':')
-    val name  = line.take(colon)
-    val value = Syntax.trim(line.drop(colon + 1))
-    if (colon < 0 || !Syntax.isToken(name) || !Syntax.isFieldValue(value)) {
-      refuse("Malformed header line")
-    }
-    Header(name, value)
-  }
-
   private def readHeaders(input: MessageInput, limits: HttpLimits): Seq[Header] = {
-    val headers   = Seq.newBuilder[Header]
-    var remaining = limits.maxHeaders
-    var line      = readHeaderLine(input, remaining)
-    while (line.nonEmpty) {
-      headers += parseHeader(line)
-      remaining -= lineSize(line)
-      line = readHeaderLine(input, remaining)
-    }
-    headers.result()
+    val lines = new HeaderLines(input, limits.maxHeaders)
+    Iterator.continually(lines.next()).takeWhile(_.isDefined).flatten.toList
   }
 
   private def parseRequestLine(line: String): RequestHead = {
@@ -89,7 +63,7 @@ private[http] object HeadReader {
 
   private def parseVersion(text: String): HttpVersion = {
     HttpVersion.values.find(_.text == text).getOrElse {
-      if (text.matches("HTTP/[0-9]\\.[0-9]")) {
+      if (VersionPattern.matches(text)) {
         throw new HttpException(StatusCode.HttpVersionNotSupported, s"Unsupported version $text")
       }
       refuse("Malformed version")
@@ -98,6 +72,6 @@ private[http] object HeadReader {
 
   private def refuse(message: String): Nothing = throw new HttpException(StatusCode.BadRequest, message)
 
-  /** Length of CRLF. */
-  private val LineEndLength = 2
+  /** Every well-formed version, supported or not. */
+  private val VersionPattern = "HTTP/[0-9]\\.[0-9]".r
 }

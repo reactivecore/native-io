@@ -15,11 +15,9 @@ private[http] object Syntax {
 
   /** Whether `target` is a path, a URI, `*` or, for `CONNECT`, an authority. */
   def isTarget(method: Method, target: String): Boolean = {
-    val known = target.startsWith("/") || startsWithScheme(target) || target == "*" || method == Method.CONNECT
+    val known = target.startsWith("/") || UriPattern.matches(target) || target == "*" || method == Method.CONNECT
     known && target.nonEmpty && target.forall(char => char > ' ' && char < Delete)
   }
-
-  private def startsWithScheme(target: String): Boolean = target.matches("[A-Za-z][A-Za-z0-9+.-]*://.*")
 
   /** Whether `text` consists of one or more decimal digits. */
   def isDigits(text: String): Boolean = text.nonEmpty && text.forall(isDigit)
@@ -34,7 +32,7 @@ private[http] object Syntax {
     if (start < 0) "" else text.substring(start, text.lastIndexWhere(!isBlank(_)) + 1)
   }
 
-  def isBlank(char: Char): Boolean = char == ' ' || char == '\t'
+  private def isBlank(char: Char): Boolean = char == ' ' || char == '\t'
 
   /** Splits the values of a list header at the commas; elements are trimmed and in lower case. */
   def listElements(values: Seq[String]): Seq[String] = {
@@ -47,6 +45,10 @@ private[http] object Syntax {
 
   private def isDigit(char: Char): Boolean = char >= '0' && char <= '9'
 
+  /** A URI with a scheme and an authority. */
+  private val UriPattern = "[A-Za-z][A-Za-z0-9+.-]*://.*".r
+
+  /** The characters of a token besides letters and digits. */
   private val TokenSymbols = "!#$%&'*+-.^_`|~"
 
   /** The control character DEL. */
