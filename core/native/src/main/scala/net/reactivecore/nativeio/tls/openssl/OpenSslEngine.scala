@@ -33,18 +33,15 @@ private[tls] final class OpenSslEngine private (ssl: SSL, input: BIO, output: BI
     ERR_clear_error()
     val waiting = BIO_ctrl_pending(output)
     val result  = SSL_read(ssl, buffer.at(offset), length)
-    if (result > 0) {
-      result
+    val error   = if (result > 0) 0 else SSL_get_error(ssl, result)
+    if (error == SSL_ERROR_ZERO_RETURN) {
+      -1
+    } else if (error != 0 && error != SSL_ERROR_WANT_READ) {
+      throw OpenSslErrors.exception("Reading from the TLS connection")
+    } else if (SSL_version(ssl) == TLS1_2_VERSION && BIO_ctrl_pending(output) != waiting) {
+      throw TlsEngine.renegotiationRefused()
     } else {
-      SSL_get_error(ssl, result) match {
-        case SSL_ERROR_ZERO_RETURN => -1
-        case SSL_ERROR_WANT_READ   =>
-          if (SSL_version(ssl) == TLS1_2_VERSION && BIO_ctrl_pending(output) != waiting) {
-            throw TlsEngine.renegotiationRefused()
-          }
-          0
-        case _                     => throw OpenSslErrors.exception("Reading from the TLS connection")
-      }
+      math.max(result, 0)
     }
   }
 

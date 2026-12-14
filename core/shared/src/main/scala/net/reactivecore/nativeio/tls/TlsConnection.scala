@@ -29,13 +29,12 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
   def handshake(): Unit = {
     val done =
       try {
-        withEngine(_.handshake())
+        send(_.handshake())
       } catch {
         case e: TlsException =>
           sendAlert(e)
           throw e
       }
-    sendOutput()
     if (!done) {
       receive("The connection ended during the TLS handshake")
       handshake()
@@ -59,8 +58,7 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
       changeOutput(OutputState.Open) {
         (offset until offset + length by TlsEngine.MaxRecordSize).foreach { position =>
           val count = math.min(TlsEngine.MaxRecordSize, offset + length - position)
-          withEngine(_.encrypt(buffer, position, count))
-          sendOutput()
+          send(_.encrypt(buffer, position, count))
         }
       }
     }
@@ -70,8 +68,7 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
     locked(writeLock) {
       if (output != OutputState.Closed) {
         changeOutput(OutputState.Closed) {
-          withEngine(_.closeOutput())
-          sendOutput()
+          send(_.closeOutput())
           connection.shutdownOutput()
         }
       }
@@ -115,6 +112,9 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
 
   /** Runs `body`, which sends, and moves the output to `next`; a failure leaves the output broken. */
   private def changeOutput(next: OutputState)(body: => Unit): Unit = {
+    if (engine.synchronized(released)) {
+      throw new ClosedChannelException()
+    }
     output match {
       case OutputState.Open   => ()
       case OutputState.Closed => throw new ClosedChannelException()
@@ -125,9 +125,13 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
     output = next
   }
 
-  private def sendOutput(): Unit = {
-    val bytes = withEngine(_.takeOutput())
+  /** Runs `body` with the engine and sends the output; a reader never sees the output of `body` waiting. */
+  private def send[A](body: TlsEngine => A): A = {
+    val (result, bytes) = withEngine { engine =>
+      (body(engine), engine.takeOutput())
+    }
     connection.write(bytes, 0, bytes.length)
+    result
   }
 
   /** Sends the alert of a failed handshake; a failure to do so is suppressed in `cause`. */

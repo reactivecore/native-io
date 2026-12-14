@@ -33,12 +33,21 @@ private[nativeio] object TlsEngines {
     parameters.setProtocols(Protocols)
     parameters.setCipherSuites(engine.getEnabledCipherSuites.filter(isModern))
     if (!serverName.isIpAddress) {
-      parameters.setServerNames(java.util.List.of(new SNIHostName(serverName.name)))
+      parameters.setServerNames(java.util.List.of(sentName(serverName.name)))
     }
     if (verification != TlsVerification.InsecureAcceptAll) {
       parameters.setEndpointIdentificationAlgorithm("HTTPS")
     }
     engine.setSSLParameters(parameters)
+  }
+
+  /** Encodes the name sent to the server; throws `TlsException` when it is not a valid host name. */
+  private def sentName(name: String): SNIHostName = {
+    try {
+      new SNIHostName(name)
+    } catch {
+      case e: IllegalArgumentException => throw new TlsException(s"Invalid server name: $name", e)
+    }
   }
 
   /** Returns whether a cipher suite has forward secrecy and authenticated encryption. */

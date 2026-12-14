@@ -41,6 +41,8 @@ private[apple] object SecurityFramework {
   val SSLWrite                 =
     CFuncPtr.fromPtr[CFuncPtr4[SSLContextRef, Ptr[Byte], CSize, Ptr[CSize], OSStatus]](symbol(c"SSLWrite"))
   val SSLClose                 = CFuncPtr.fromPtr[CFuncPtr1[SSLContextRef, OSStatus]](symbol(c"SSLClose"))
+  val SSLGetSessionState       =
+    CFuncPtr.fromPtr[CFuncPtr2[SSLContextRef, Ptr[CInt], OSStatus]](symbol(c"SSLGetSessionState"))
   val SSLCopyPeerTrust         =
     CFuncPtr.fromPtr[CFuncPtr2[SSLContextRef, Ptr[SecTrustRef], OSStatus]](symbol(c"SSLCopyPeerTrust"))
 
@@ -81,6 +83,7 @@ private[apple] object SecurityFramework {
   val kSSLClientSide: CInt                     = 1
   val kSSLStreamType: CInt                     = 0
   val kTLSProtocol12: CInt                     = 8
+  val kSSLClosed: CInt                         = 3
   val kSSLSessionOptionBreakOnServerAuth: CInt = 0
   val kCFStringEncodingUTF8: CUnsignedInt      = 0x08000100.toUInt
 

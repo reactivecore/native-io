@@ -75,7 +75,33 @@ class TlsSpec extends munit.FunSuite {
     }
   }
 
-  test("a peer that ends the connection during the handshake throws TlsException") {
+  test("accepts a trusted certificate that another authority signed") {
+    val signed = OpenSslServer.createSignedCertificate(directory, "DNS:signed.test", certificate)
+    Using.resource(new OpenSslServer(directory, "-cert", signed.certificate.toString, "-key", signed.key.toString)) {
+      server =>
+        Tls.client(server.connect(), "signed.test", trusting(signed)).close()
+    }
+  }
+
+  test("accepts a host name with a last dot") {
+    withServer() { server =>
+      Tls.client(server.connect(), "localhost.", trusting(certificate)).close()
+    }
+  }
+
+  test("an invalid host name throws TlsException") {
+    withServer() { server =>
+      intercept[TlsException](Tls.client(server.connect(), "a..b", trusting(certificate)))
+    }
+  }
+
+  test("a server name without characters is refused") {
+    withServer() { server =>
+      intercept[IllegalArgumentException](Tls.client(server.connect(), ".", trusting(certificate)))
+    }
+  }
+
+  test("a peer that ends the connection during the handshake throws IOException") {
     withListener() { listener =>
       val server = new Fork(listener.accept().close())
       intercept[java.io.IOException](Tls.client(connect(listener), "localhost"))
@@ -88,6 +114,8 @@ class TlsSpec extends munit.FunSuite {
     withClient("-www") { (_, client) =>
       writeAll(client, "GET / HTTP/1.0\r\n\r\n".getBytes)
       assert(new String(readAll(client)).startsWith("HTTP/1.0 200"))
+      client.shutdownOutput()
+      assertEquals(readAll(client).length, 0)
     }
   }
 
@@ -106,6 +134,14 @@ class TlsSpec extends munit.FunSuite {
       client.shutdownOutput()
       server.awaitText("DONE")
       intercept[ClosedChannelException](writeAll(client, Array(1.toByte)))
+    }
+  }
+
+  test("reading after shutdownOutput does not pretend that the stream ended on macOS Native") {
+    assume(isMacOsNative, "Only Secure Transport cannot read after shutdownOutput")
+    withClient("-quiet") { (_, client) =>
+      client.shutdownOutput()
+      intercept[TlsException](readAll(client))
     }
   }
 
@@ -176,18 +212,5 @@ class TlsSpec extends munit.FunSuite {
     withServer(arguments*) { server =>
       Using.resource(Tls.client(server.connect(), "localhost", trusting(certificate)))(body(server, _))
     }
-  }
-
-  private def readExactly(reader: ByteReader, count: Int): Array[Byte] = {
-    val result   = new Array[Byte](count)
-    var position = 0
-    while (position < count) {
-      val read = reader.read(result, position, count - position)
-      if (read < 0) {
-        throw new AssertionError(s"Stream ended after $position of $count bytes")
-      }
-      position += read
-    }
-    result
   }
 }

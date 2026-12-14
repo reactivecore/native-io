@@ -17,6 +17,8 @@ private[tls] final class SecureTransportEngine private (
     buffers: Ptr[SecureTransportEngine.Buffers],
     trust: ServerTrust
 ) extends TlsEngine {
+  // Whether the output was closed before the goodbye of the peer arrived
+  private var closedFirst = false
 
   @tailrec
   def handshake(): Boolean = {
@@ -37,23 +39,28 @@ private[tls] final class SecureTransportEngine private (
   }
 
   def decrypt(buffer: Array[Byte], offset: Int, length: Int): Int = {
+    if (closedFirst) {
+      throw new TlsException("Secure Transport cannot read after the output was shut down")
+    }
     val waiting = ByteQueue.size(buffers.at2)
     val count   = stackalloc[CSize]()
     !count = 0.toUSize
     val status  = SSLRead(context, buffer.at(offset), length.toUSize, count)
-    if (!count > 0.toUSize) {
-      (!count).toInt
+    if (!count == 0.toUSize && status == errSSLClosedGraceful) {
+      -1
+    } else if (!count == 0.toUSize && status != errSecSuccess && status != errSSLWouldBlock) {
+      throw exception(status, "Reading from the TLS connection")
+    } else if (ByteQueue.size(buffers.at2) != waiting && sessionState != kSSLClosed) {
+      throw TlsEngine.renegotiationRefused()
     } else {
-      status match {
-        case `errSSLClosedGraceful`               => -1
-        case `errSecSuccess` | `errSSLWouldBlock` =>
-          if (ByteQueue.size(buffers.at2) != waiting) {
-            throw TlsEngine.renegotiationRefused()
-          }
-          0
-        case _                                    => throw exception(status, "Reading from the TLS connection")
-      }
+      (!count).toInt
     }
+  }
+
+  private def sessionState: CInt = {
+    val state = stackalloc[CInt]()
+    check(SSLGetSessionState(context, state), "SSLGetSessionState")
+    !state
   }
 
   def encrypt(buffer: Array[Byte], offset: Int, length: Int): Unit = {
@@ -63,7 +70,10 @@ private[tls] final class SecureTransportEngine private (
     }
   }
 
-  def closeOutput(): Unit = check(SSLClose(context), "Closing the TLS connection")
+  def closeOutput(): Unit = {
+    closedFirst = sessionState != kSSLClosed
+    check(SSLClose(context), "Closing the TLS connection")
+  }
 
   def takeOutput(): Array[Byte] = {
     val bytes = new Array[Byte](ByteQueue.size(buffers.at2).toInt)

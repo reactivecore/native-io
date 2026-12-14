@@ -61,8 +61,9 @@ private[openssl] object OpenSslContexts {
     if (bytes.isEmpty) {
       throw new TlsException("No trusted certificates given")
     }
-    val bio   = OpenSslErrors.notNull(BIO_new_mem_buf(bytes.at(0), bytes.length), "BIO_new_mem_buf")
     val store = SSL_CTX_get_cert_store(context)
+    OpenSslErrors.check(X509_STORE_set_flags(store, X509_V_FLAG_PARTIAL_CHAIN), "Trusting certificates of any level")
+    val bio   = OpenSslErrors.notNull(BIO_new_mem_buf(bytes.at(0), bytes.length), "BIO_new_mem_buf")
 
     @tailrec
     def addAll(count: Int): Int = {

@@ -10,13 +10,14 @@ object Tls {
    *
    * `serverName` is the host name or IP address the server's certificate must be issued for; a host name is also sent
    * to the server (SNI). The returned connection owns `connection`: closing it closes both, without telling the peer;
-   * `shutdownOutput` tells it. Reading on after `shutdownOutput` is guaranteed with TLS 1.3 only.
+   * `shutdownOutput` tells it. Reading after `shutdownOutput` is guaranteed with TLS 1.3 only; with TLS 1.2 it may
+   * throw a `TlsException`.
    *
    * Reading throws a `TlsException` when the peer ends the stream without announcing it or asks for a renegotiation. A
    * write that fails or is interrupted makes later writes fail.
    *
-   * Throws `TlsException` when the handshake fails or the certificate is rejected, and `InterruptedException` when the
-   * thread is interrupted; `connection` is closed then.
+   * Throws `TlsException` when the handshake fails or the certificate is rejected, the `IOException` of `connection`
+   * when that fails, and `InterruptedException` when the thread is interrupted; `connection` is closed then.
    */
   def client(
       connection: Connection,

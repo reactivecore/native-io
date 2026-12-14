@@ -69,9 +69,9 @@ private[nativeio] final class JavaTlsEngine(engine: SSLEngine) extends TlsEngine
   def encrypt(buffer: Array[Byte], offset: Int, length: Int): Unit = {
     val source = ByteBuffer.wrap(buffer, offset, length)
     while (source.hasRemaining) {
-      val before = source.remaining
+      val before = (source.remaining, output.size)
       wrap(source)
-      if (source.remaining == before) {
+      if ((source.remaining, output.size) == before) {
         throw new TlsException(s"The TLS connection cannot send: ${engine.getHandshakeStatus}")
       }
     }

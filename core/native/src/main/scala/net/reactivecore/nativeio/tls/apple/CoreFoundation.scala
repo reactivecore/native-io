@@ -11,6 +11,14 @@ private[apple] object CoreFoundation {
   /** Length that messages of the system are cut to. */
   private val MaxMessageLength = 1024
 
+  /** Runs `body` with a Core Foundation string. */
+  def usingString[A](value: String)(body: CFTypeRef => A): A = {
+    val string = Zone {
+      CFStringCreateWithCString(null, toCString(value), kCFStringEncodingUTF8)
+    }
+    using(string, "Creating a string")(body)
+  }
+
   /** Runs `body` with `value`, which it releases afterwards; throws `TlsException` when `value` is null. */
   def using[A](value: CFTypeRef, operation: String)(body: CFTypeRef => A): A = {
     if (value == null) {
@@ -23,12 +31,16 @@ private[apple] object CoreFoundation {
     }
   }
 
-  /** Runs `body` with a Core Foundation string. */
-  def usingString[A](value: String)(body: CFTypeRef => A): A = {
-    val string = Zone {
-      CFStringCreateWithCString(null, toCString(value), kCFStringEncodingUTF8)
+  /** Throws `TlsException` when `status` is an error. */
+  def check(status: OSStatus, operation: String): Unit = {
+    if (status != errSecSuccess) {
+      throw exception(status, operation)
     }
-    using(string, "Creating a string")(body)
+  }
+
+  /** Returns an exception with the system's message for `status`. */
+  def exception(status: OSStatus, operation: String): TlsException = {
+    new TlsException(s"$operation failed: ${takeString(SecCopyErrorMessageString(status, null))} ($status)")
   }
 
   /** Returns the text of a Core Foundation string and releases it. */
@@ -41,16 +53,5 @@ private[apple] object CoreFoundation {
       CFRelease(string)
       if (fits) fromCString(buffer) else "unknown error"
     }
-  }
-
-  /** Throws `TlsException` when `status` is an error. */
-  def check(status: OSStatus, operation: String): Unit = {
-    if (status != errSecSuccess) {
-      throw exception(status, operation)
-    }
-  }
-
-  def exception(status: OSStatus, operation: String): TlsException = {
-    new TlsException(s"$operation failed: ${takeString(SecCopyErrorMessageString(status, null))} ($status)")
   }
 }

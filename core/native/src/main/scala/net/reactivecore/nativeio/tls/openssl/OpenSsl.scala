@@ -51,6 +51,7 @@ private[openssl] object OpenSsl {
   def PEM_read_bio_X509(bio: BIO, target: Ptr[Byte], callback: Ptr[Byte], argument: Ptr[Byte]): X509 = extern
   def X509_free(certificate: X509): Unit                                                             = extern
   def X509_STORE_add_cert(store: X509_STORE, certificate: X509): CInt                                = extern
+  def X509_STORE_set_flags(store: X509_STORE, flags: CUnsignedLong): CInt                            = extern
   def X509_verify_cert_error_string(result: CLong): CString                                          = extern
   def X509_VERIFY_PARAM_set_hostflags(param: X509_VERIFY_PARAM, flags: CUnsignedInt): Unit           = extern
   def X509_VERIFY_PARAM_set1_host(param: X509_VERIFY_PARAM, name: CString, length: CSize): CInt      = extern
@@ -73,6 +74,7 @@ private[openssl] object OpenSslConstants {
   val SSL_ERROR_WANT_READ: Int                  = 2
   val SSL_ERROR_ZERO_RETURN: Int                = 6
   val X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS: Int = 4
+  val X509_V_FLAG_PARTIAL_CHAIN: CUnsignedLong  = 0x80000.toUSize
 
   /** Error code at the end of PEM data: library `ERR_LIB_PEM` (9), reason `PEM_R_NO_START_LINE` (108). */
   val PEM_NO_START_LINE: CUnsignedLong = ((9 << 23) | 108).toUSize
