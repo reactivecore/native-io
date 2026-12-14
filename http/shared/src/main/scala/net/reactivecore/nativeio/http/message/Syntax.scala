@@ -22,6 +22,10 @@ private[http] object Syntax {
   /** Whether `text` consists of one or more decimal digits. */
   def isDigits(text: String): Boolean = text.nonEmpty && text.forall(isDigit)
 
+  def isHexDigit(char: Char): Boolean = {
+    isDigit(char) || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')
+  }
+
   /** Removes spaces and tabs around `text`. */
   def trim(text: String): String = {
     val start = text.indexWhere(!isBlank(_))

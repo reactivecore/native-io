@@ -22,8 +22,8 @@ private[http] object HeadWriter {
     writeLines(output, s"${head.version.text} ${head.status.code} ", head.headers)
   }
 
-  /** Writes `headers` and the empty line after them. */
-  def writeHeaders(output: MessageOutput, headers: Seq[Header]): Unit = output.writeText(render(headers))
+  /** Writes the chunk that ends a chunked body, with `trailers`. */
+  def writeLastChunk(output: MessageOutput, trailers: Seq[Header]): Unit = output.writeText(s"0\r\n${render(trailers)}")
 
   private def writeLines(output: MessageOutput, startLine: String, headers: Seq[Header]): Unit = {
     output.writeText(s"$startLine\r\n${render(headers)}")
