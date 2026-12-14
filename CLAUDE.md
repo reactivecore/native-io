@@ -1,9 +1,9 @@
 # rc-native-io — project rules
 
-Scala library for IO routines backed by virtual threads: a call that would block parks the
-virtual thread instead of an OS thread. Backends: kqueue (macOS) and epoll (Linux) on Scala
-Native, `java.nio` on the JVM, so that the same tests pass on both. Its first user is
-the direct-style tapir server of scivolo
+[README.md](README.md) describes the library, its modules, and how to build and test it; keep it
+up to date. This file holds the rules.
+
+The first user of the library is the direct-style tapir server of scivolo
 ([reactivecore/scala-interpreter#813](https://gitlab.rcxt.de/reactivecore/scala-interpreter/-/work_items/813)),
 so the library must later also compile with scivolo. Until then it builds with Scala 3.9.x.
 
@@ -12,29 +12,13 @@ performance.
 
 ## Build / test
 
-sbt 2 with Scala Native 0.5 and sbt-crossproject; one cross project `core`
-(`core/shared`, `core/jvm`, `core/native`), package `net.reactivecore.nativeio`.
-
-```bash
-sbt test                 # JVM and Native
-sbt coreJVM/test         # JVM only
-sbt coreNative/test      # Native only
-sbt "coreJVM/testOnly net.reactivecore.nativeio.VirtualThreadSpec"
-sbt lint                 # scalafmt, required before committing
-sbt lintCheck            # formatting check without changes, as CI runs it
-```
-
-CI (`.gitlab-ci.yml`) runs `lintCheck` and `test` on Linux (image from `ci/Dockerfile`) and on
-the `macos` runner. To run the Linux job locally:
-`docker build -f ci/Dockerfile -t rc-native-io-builder . && docker run --rm -v "$PWD":/src:ro rc-native-io-builder sh -c 'cp -r /src /work && cd /work && rm -rf target project/target tmp && sbt --server --batch "lintCheck; test"'`.
-
-`sbt lint` and `sbt test` must pass before every commit. All warnings are errors. sbt 2's thin
-client takes one argument: chain commands as `sbt "clean; test"`.
+`sbt lint` and `sbt test` must pass before every commit. All warnings are errors. The commands are
+in [README.md](README.md#build-and-test).
 
 ## Platforms
 
 - Keep JVM and Native as alike as possible; diverge only with a good reason.
-- Shared API and logic live in `core/shared`; `core/jvm` and `core/native` hold only what
+- Shared API and logic live in a module's `shared` directory; `jvm` and `native` hold only what
   differs. Within Native, epoll and kqueue sit behind one interface; the generic flow never
   branches on the OS.
 - Use Scala Native's `posixlib` bindings (`scala.scalanative.posix`, `bsd.kevent`,
@@ -84,17 +68,19 @@ client takes one argument: chain commands as `sbt "clean; test"`.
 - Parameters, results and exceptions of public methods are described with `@param`, `@return` and
   `@throws`; trivial getters and `close()` keep one sentence. Internal code uses the tags where it
   describes these one by one, and one-line comments otherwise.
+- A private field gets a one-line comment when it carries core logic, such as the state of a
+  protocol, and its name does not explain it.
 - Own types are linked with `[[…]]` in public docs; other code within a sentence stands in
   backticks.
 - Public docs describe behaviour, not implementation details: no poller, backend or system call
   in them.
 - Rationale goes in `docs/adr/`, one decision per file, at most one screen, sections `Status`,
   `Context`, `Decision`, `Consequences`. An ADR records a decision and the alternative it rules
-  out, never the implementation.
+  out, never the implementation. It stands on its own, without links to tickets.
 
 ## Tests
 
-- munit, in `core/shared/src/test` unless a test is about one platform only.
+- munit, in `shared/src/test` of the module unless a test is about one platform only.
 - Test invariants, samples and corner cases — never structure. A test that echoes a
   declaration back is deleted.
 - A test much larger than what it covers is a smell: shrink the test or fix the seam.
