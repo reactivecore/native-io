@@ -4,10 +4,18 @@ package net.reactivecore.nativeio
 trait ByteReader {
 
   /**
-   * Reads up to `length` bytes into `buffer` from `offset`, blocking until at least one byte is available.
+   * Reads bytes, blocking until at least one is available.
    *
-   * Returns the number of bytes read, `-1` at the end of the stream, or `0` if `length` is `0`. Throws
-   * `InterruptedException` when the thread is interrupted, without consuming data.
+   * @param buffer
+   *   takes the bytes
+   * @param offset
+   *   position of the first byte in `buffer`
+   * @param length
+   *   most bytes to read
+   * @return
+   *   the number of bytes read, `-1` at the end of the stream, or `0` if `length` is `0`
+   * @throws InterruptedException
+   *   when the thread is interrupted, without consuming data
    */
   def read(buffer: Array[Byte], offset: Int, length: Int): Int
 }

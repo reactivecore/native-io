@@ -73,7 +73,12 @@ private[nativeio] object TcpPlatform {
     }
   }
 
-  /** Returns whether a pending connection is established, false while it is pending; throws when it failed. */
+  /**
+   * Returns whether a pending connection is established.
+   *
+   * @throws java.io.IOException
+   *   when the connection failed
+   */
   private def connected(fd: Int, address: InetSocketAddress): Boolean = {
     val error  = Sockets.getOption(fd, level = SOL_SOCKET, name = SO_ERROR)
     if (error != 0) {

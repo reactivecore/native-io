@@ -81,6 +81,11 @@ client takes one argument: chain commands as `sbt "clean; test"`.
 - Public items carry a doc comment. A method's starts with a verb ("Accepts the next connection
   …"); a type's or constant's says what it is ("A listening TCP socket.").
   Public operations name what they throw and when.
+- Parameters, results and exceptions of public methods are described with `@param`, `@return` and
+  `@throws`; trivial getters and `close()` keep one sentence. Internal code uses the tags where it
+  describes these one by one, and one-line comments otherwise.
+- Own types are linked with `[[…]]` in public docs; other code within a sentence stands in
+  backticks.
 - Public docs describe behaviour, not implementation details: no poller, backend or system call
   in them.
 - Rationale goes in `docs/adr/`, one decision per file, at most one screen, sections `Status`,

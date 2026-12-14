@@ -30,6 +30,20 @@ object TestConnections {
     buffer(0)
   }
 
+  /** Reads `count` bytes; fails when the stream ends before. */
+  def readExactly(reader: ByteReader, count: Int): Array[Byte] = {
+    val result   = new Array[Byte](count)
+    var position = 0
+    while (position < count) {
+      val read = reader.read(result, position, count - position)
+      if (read < 0) {
+        throw new AssertionError(s"Stream ended after $position of $count bytes")
+      }
+      position += read
+    }
+    result
+  }
+
   /** Reads until the end of the stream. */
   def readAll(reader: ByteReader): Array[Byte] = {
     val result = new ByteArrayOutputStream()

@@ -15,9 +15,20 @@ private[nativeio] final class Descriptor(val fd: Int, poller: Poller[Int]) {
   private val released = new AtomicBoolean(false)
 
   /**
-   * Runs `call` until it returns a non-negative result, awaiting `interest` while it would block.
+   * Runs a system call until it succeeds, parking while it would block.
    *
-   * Retries the error codes `retry` accepts and throws an `IOException` named after `operation` for the others.
+   * @param interest
+   *   the readiness to await while the call would block
+   * @param operation
+   *   names the call in exceptions
+   * @param retry
+   *   accepts the error codes after which the call is repeated at once
+   * @param call
+   *   runs the system call on the descriptor; a negative result is a failure
+   * @return
+   *   the first non-negative result
+   * @throws java.io.IOException
+   *   when the call fails with another error code
    */
   def retrying(interest: Interest, operation: String, retry: Int => Boolean = _ == EINTR)(call: Int => Long): Long = {
     use { fd =>
@@ -35,7 +46,12 @@ private[nativeio] final class Descriptor(val fd: Int, poller: Poller[Int]) {
     }
   }
 
-  /** Runs `body` with the descriptor, which stays open meanwhile; throws `ClosedChannelException` once closed. */
+  /**
+   * Runs `body` with the descriptor, which stays open meanwhile.
+   *
+   * @throws java.nio.channels.ClosedChannelException
+   *   when the descriptor is closed
+   */
   def use[A](body: Int => A): A = {
     users.incrementAndGet()
     try {

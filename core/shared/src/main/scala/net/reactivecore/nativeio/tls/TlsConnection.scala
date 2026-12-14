@@ -1,0 +1,184 @@
+package net.reactivecore.nativeio.tls
+
+import java.nio.channels.ClosedChannelException
+import java.util.Objects
+import java.util.concurrent.locks.ReentrantLock
+import scala.annotation.tailrec
+
+import net.reactivecore.nativeio.{Connection, TlsException}
+
+/**
+ * Runs a TLS engine over `connection`.
+ *
+ * The engine's monitor is held for work in memory only. `writeLock` keeps encrypted bytes in order while they are sent;
+ * bytes a read produces wait for the next write.
+ */
+private[nativeio] final class TlsConnection(connection: Connection, engine: TlsEngine) extends Connection {
+  private val readLock  = new ReentrantLock()
+  private val writeLock = new ReentrantLock()
+  private val received  = new Array[Byte](TlsConnection.ReceiveBufferSize)
+
+  // Guarded by the engine's monitor
+  private var released                      = false
+  private var failure: Option[TlsException] = None
+
+  // Guarded by writeLock
+  private var output = OutputState.Open
+
+  /** Completes the handshake; runs before any other operation. */
+  def handshake(): Unit = {
+    val done =
+      try {
+        send(_.handshake())
+      } catch {
+        case e: TlsException =>
+          sendAlert(e)
+          throw e
+      }
+    if (!done) {
+      receive("The connection ended during the TLS handshake")
+      handshake()
+    }
+  }
+
+  def read(buffer: Array[Byte], offset: Int, length: Int): Int = {
+    Objects.checkFromIndexSize(offset, length, buffer.length)
+    if (length == 0) {
+      0
+    } else {
+      locked(readLock) {
+        decrypt(buffer, offset, length)
+      }
+    }
+  }
+
+  def write(buffer: Array[Byte], offset: Int, length: Int): Unit = {
+    Objects.checkFromIndexSize(offset, length, buffer.length)
+    locked(writeLock) {
+      changeOutput(OutputState.Open) {
+        (offset until offset + length by TlsEngine.MaxRecordSize).foreach { position =>
+          val count = math.min(TlsEngine.MaxRecordSize, offset + length - position)
+          send(_.encrypt(buffer, position, count))
+        }
+      }
+    }
+  }
+
+  def shutdownOutput(): Unit = {
+    locked(writeLock) {
+      if (output != OutputState.Closed) {
+        changeOutput(OutputState.Closed) {
+          send(_.closeOutput())
+          connection.shutdownOutput()
+        }
+      }
+    }
+  }
+
+  def close(): Unit = {
+    try {
+      connection.close()
+    } finally {
+      engine.synchronized {
+        if (!released) {
+          released = true
+          engine.release()
+        }
+      }
+    }
+  }
+
+  @tailrec
+  private def decrypt(buffer: Array[Byte], offset: Int, length: Int): Int = {
+    val count = withEngine(_.decrypt(buffer, offset, length))
+    if (count != 0) {
+      count
+    } else {
+      receive("The connection ended without a TLS goodbye; data may be missing")
+      decrypt(buffer, offset, length)
+    }
+  }
+
+  /**
+   * Passes the next bytes of the peer to the engine.
+   *
+   * @throws TlsException
+   *   with `endMessage` at the end of the stream
+   */
+  private def receive(endMessage: String): Unit = {
+    val count = connection.read(received, 0, received.length)
+    if (count < 0) {
+      throw new TlsException(endMessage)
+    }
+    withEngine(_.receive(received, count))
+  }
+
+  /** Runs `body`, which sends, and moves the output to `next`; a failure leaves the output broken. */
+  private def changeOutput(next: OutputState)(body: => Unit): Unit = {
+    if (engine.synchronized(released)) {
+      throw new ClosedChannelException()
+    }
+    output match {
+      case OutputState.Open   => ()
+      case OutputState.Closed => throw new ClosedChannelException()
+      case OutputState.Broken => throw new TlsException("An earlier write did not complete")
+    }
+    output = OutputState.Broken
+    body
+    output = next
+  }
+
+  /** Runs `body` with the engine and sends the output; a reader never sees the output of `body` waiting. */
+  private def send[A](body: TlsEngine => A): A = {
+    val (result, bytes) = withEngine { engine =>
+      (body(engine), engine.takeOutput())
+    }
+    connection.write(bytes, 0, bytes.length)
+    result
+  }
+
+  /** Sends the alert of a failed handshake; a failure to do so is suppressed in `cause`. */
+  private def sendAlert(cause: TlsException): Unit = {
+    try {
+      val bytes = engine.synchronized(engine.takeOutput())
+      connection.write(bytes, 0, bytes.length)
+    } catch {
+      case e: java.io.IOException => cause.addSuppressed(e)
+    }
+  }
+
+  /** Runs `body` with the engine; a `TlsException` is final and thrown again by later calls. */
+  private def withEngine[A](body: TlsEngine => A): A = engine.synchronized {
+    if (released) {
+      throw new ClosedChannelException()
+    }
+    failure.foreach(e => throw new TlsException(e.getMessage, e))
+    try {
+      body(engine)
+    } catch {
+      case e: TlsException =>
+        failure = Some(e)
+        throw e
+    }
+  }
+
+  private def locked[A](lock: ReentrantLock)(body: => A): A = {
+    lock.lockInterruptibly()
+    try {
+      body
+    } finally {
+      lock.unlock()
+    }
+  }
+}
+
+private object TlsConnection {
+
+  /** Bytes read from the underlying connection at once; holds one encrypted record. */
+  private val ReceiveBufferSize = TlsEngine.MaxRecordSize + 1024
+}
+
+/** Whether a TLS connection can send. */
+private enum OutputState {
+  case Open, Closed, Broken
+}
