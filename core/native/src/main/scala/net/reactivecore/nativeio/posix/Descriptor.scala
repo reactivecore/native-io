@@ -4,9 +4,11 @@ import java.nio.channels.ClosedChannelException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
+import scala.concurrent.duration.Deadline
 import scala.scalanative.posix.errno.EINTR
 import scala.scalanative.posix.unistd
 
+import net.reactivecore.nativeio.Deadlines
 import net.reactivecore.nativeio.poll.{Interest, Poller}
 
 /** A file descriptor shared by concurrent operations; the operating system releases it after the last one ends. */
@@ -25,22 +27,32 @@ private[nativeio] final class Descriptor(val fd: Int, poller: Poller[Int]) {
    *   the readiness to await while the call would block
    * @param operation
    *   names the call in exceptions
+   * @param deadline
+   *   ends the waiting
    * @param retry
    *   accepts the error codes after which the call is repeated at once
    * @param call
    *   runs the system call on the descriptor; a negative result is a failure
    * @return
    *   the first non-negative result
+   * @throws java.net.SocketTimeoutException
+   *   when `deadline` has passed, also before the first call
    * @throws java.io.IOException
    *   when the call fails with another error code
    */
-  def retrying(interest: Interest, operation: String, retry: Int => Boolean = _ == EINTR)(call: Int => Long): Long = {
+  def retrying(
+      interest: Interest,
+      operation: String,
+      deadline: Option[Deadline],
+      retry: Int => Boolean = _ == EINTR
+  )(call: Int => Long): Long = {
     use { fd =>
+      Deadlines.check(deadline)
       var result = call(fd)
       while (result < 0) {
         val code = Errno.current
         if (Errno.wouldBlock(code)) {
-          poller.await(fd, interest)
+          poller.await(fd, interest, deadline)
         } else if (!retry(code)) {
           throw Errno.exception(operation, code)
         }

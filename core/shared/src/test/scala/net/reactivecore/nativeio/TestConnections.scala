@@ -6,6 +6,9 @@ import scala.util.Using
 /** Opens listeners and connections for tests and moves bytes over them. */
 object TestConnections {
 
+  /** An address of TEST-NET-1 (RFC 5737), never routed: a connect to it waits for an answer that does not come. */
+  val UnroutableHost = "192.0.2.1"
+
   /** Runs `body` with a listener on a free port of `host`, closing it afterwards. */
   def withListener[A](host: String = "127.0.0.1", options: ListenOptions = ListenOptions())(
       body: TcpListener => A

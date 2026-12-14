@@ -1,12 +1,14 @@
 package net.reactivecore.nativeio
 
 import java.net.InetAddress
-import java.util.concurrent.{ExecutionException, LinkedBlockingQueue, ThreadPoolExecutor, TimeUnit}
+import java.util.concurrent.{ExecutionException, LinkedBlockingQueue, ThreadPoolExecutor, TimeUnit, TimeoutException}
+import scala.concurrent.duration.Deadline
 
 /**
  * Resolves host names on a small pool of platform threads while the caller parks.
  *
- * An interrupt abandons the lookup: a queued one is dropped, a running one ends on its own and its result is lost.
+ * An interrupt or a passed deadline abandons the lookup: a queued one is dropped, a running one ends on its own and its
+ * result is lost.
  */
 private[nativeio] final class Resolver(lookup: String => Array[InetAddress]) {
   private val pool = {
@@ -27,29 +29,40 @@ private[nativeio] final class Resolver(lookup: String => Array[InetAddress]) {
    *
    * @param host
    *   host name, or an IP address, which is parsed in the calling thread
+   * @param deadline
+   *   ends the waiting; `None` waits without a limit in time
    * @return
    *   the addresses in the order to try them
    * @throws java.net.UnknownHostException
    *   when `host` does not resolve
+   * @throws java.net.SocketTimeoutException
+   *   when `deadline` passes before
    * @throws InterruptedException
    *   when the thread is interrupted
    */
-  def resolve(host: String): Seq[InetAddress] = {
+  def resolve(host: String, deadline: Option[Deadline] = None): Seq[InetAddress] = {
     if (Resolver.isIpLiteral(host)) {
       lookup(host).toSeq
     } else {
-      lookupInPool(host)
+      lookupInPool(host, deadline)
     }
   }
 
-  private def lookupInPool(host: String): Seq[InetAddress] = {
+  private def lookupInPool(host: String, deadline: Option[Deadline]): Seq[InetAddress] = {
     val task = pool.submit(() => lookup(host))
     try {
-      task.get().toSeq
+      val addresses = deadline match {
+        case Some(deadline) => task.get(deadline.timeLeft.toNanos, TimeUnit.NANOSECONDS)
+        case None           => task.get()
+      }
+      addresses.toSeq
     } catch {
       case e: InterruptedException =>
         task.cancel(false)
         throw e
+      case _: TimeoutException     =>
+        task.cancel(false)
+        throw Deadlines.expired()
       case e: ExecutionException   =>
         throw e.getCause
     }

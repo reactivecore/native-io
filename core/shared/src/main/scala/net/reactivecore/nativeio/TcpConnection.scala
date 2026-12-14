@@ -1,6 +1,7 @@
 package net.reactivecore.nativeio
 
 import java.net.InetSocketAddress
+import scala.concurrent.duration.{Duration, FiniteDuration}
 
 /** A TCP connection, accepted by a [[TcpListener]] or opened with [[TcpConnection.connect]]. */
 trait TcpConnection extends Connection {
@@ -28,6 +29,8 @@ object TcpConnection {
    *   the open connection
    * @throws java.net.UnknownHostException
    *   when `host` does not resolve
+   * @throws java.net.SocketTimeoutException
+   *   when the timeout of `options` has passed
    * @throws java.io.IOException
    *   when no address accepts: the failure of the last one, such as `ConnectException`
    * @throws InterruptedException
@@ -43,8 +46,15 @@ object TcpConnection {
  *
  * @param connection
  *   options that accepted connections have as well
+ * @param timeout
+ *   longest time to look up the host and to try all its addresses; `None` leaves it to the operating system
  */
-case class ConnectOptions(connection: ConnectionOptions = ConnectionOptions())
+case class ConnectOptions(
+    connection: ConnectionOptions = ConnectionOptions(),
+    timeout: Option[FiniteDuration] = None
+) {
+  require(timeout.forall(_ > Duration.Zero), s"Timeout must be positive: $timeout")
+}
 
 /**
  * Configures a TCP connection.

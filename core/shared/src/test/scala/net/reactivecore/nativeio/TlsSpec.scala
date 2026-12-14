@@ -1,7 +1,9 @@
 package net.reactivecore.nativeio
 
+import java.net.SocketTimeoutException
 import java.nio.channels.{AsynchronousCloseException, ClosedChannelException}
 import java.nio.file.{Files, Path}
+import scala.concurrent.duration._
 import scala.util.Using
 
 import net.reactivecore.nativeio.TestConnections._
@@ -156,6 +158,66 @@ class TlsSpec extends munit.FunSuite {
     }
   }
 
+  test("a read that times out consumes nothing and leaves the connection usable") {
+    withClient("-quiet") { (server, client) =>
+      client.readDeadline = Some(50.millis.fromNow)
+      assert(new Fork(readByte(client)).join().left.exists(_.isInstanceOf[SocketTimeoutException]))
+      client.readDeadline = None
+      server.send("ab".getBytes)
+      assertEquals(readByte(client), 'a'.toByte)
+      client.readDeadline = Some(Deadline.now)
+      intercept[SocketTimeoutException](readByte(client))
+      client.readDeadline = None
+      assertEquals(readByte(client), 'b'.toByte)
+      writeAll(client, "answer".getBytes)
+      server.awaitText("answer")
+    }
+  }
+
+  test("a passed deadline ends writes before they send anything") {
+    withClient("-quiet") { (server, client) =>
+      client.writeDeadline = Some(Deadline.now)
+      intercept[SocketTimeoutException](writeAll(client, "a".getBytes))
+      client.writeDeadline = None
+      writeAll(client, "b".getBytes)
+      server.awaitOutput(_.sameElements("b".getBytes))
+    }
+  }
+
+  test("a write that times out on the way makes later writes fail") {
+    withServer("-quiet") { server =>
+      val connection = new StallingConnection(server.connect())
+      Using.resource(Tls.client(connection, "localhost", trusting(certificate))) { client =>
+        connection.stalled = true
+        intercept[SocketTimeoutException](writeAll(client, "a".getBytes))
+        connection.stalled = false
+        intercept[TlsException](writeAll(client, "b".getBytes))
+      }
+    }
+  }
+
+  test("has the deadlines of the connection below") {
+    withServer() { server =>
+      val connection = server.connect()
+      Using.resource(Tls.client(connection, "localhost", trusting(certificate))) { client =>
+        val (read, write) = (Some(1.hour.fromNow), Some(2.hours.fromNow))
+        client.readDeadline = read
+        client.writeDeadline = write
+        assertEquals((connection.readDeadline, connection.writeDeadline), (read, write))
+        assertEquals((client.readDeadline, client.writeDeadline), (read, write))
+      }
+    }
+  }
+
+  test("a handshake without an answer times out") {
+    withListener() { listener =>
+      val connection = connect(listener)
+      connection.readDeadline = Some(50.millis.fromNow)
+      intercept[SocketTimeoutException](Tls.client(connection, "localhost"))
+      intercept[ClosedChannelException](readByte(connection))
+    }
+  }
+
   test("close wakes a blocked read, later reads fail") {
     withClient("-quiet") { (_, client) =>
       val blocked = new Fork(readByte(client))
@@ -212,5 +274,19 @@ class TlsSpec extends munit.FunSuite {
     withServer(arguments*) { server =>
       Using.resource(Tls.client(server.connect(), "localhost", trusting(certificate)))(body(server, _))
     }
+  }
+}
+
+/** Lets the writes to `connection` time out while `stalled`. */
+private final class StallingConnection(connection: Connection) extends Connection {
+  export connection.{write as _, *}
+
+  var stalled = false
+
+  def write(buffer: Array[Byte], offset: Int, length: Int): Unit = {
+    if (stalled) {
+      throw new SocketTimeoutException()
+    }
+    connection.write(buffer, offset, length)
   }
 }

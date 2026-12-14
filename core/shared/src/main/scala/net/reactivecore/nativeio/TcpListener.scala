@@ -1,6 +1,7 @@
 package net.reactivecore.nativeio
 
 import java.net.InetSocketAddress
+import scala.concurrent.duration.Deadline
 
 /** A listening TCP socket. */
 trait TcpListener extends AutoCloseable {
@@ -11,8 +12,12 @@ trait TcpListener extends AutoCloseable {
   /**
    * Accepts the next connection, blocking until a client connects.
    *
+   * @param deadline
+   *   ends the waiting, such as `Some(30.seconds.fromNow)`; `None` waits without a limit in time
    * @return
    *   the accepted connection
+   * @throws java.net.SocketTimeoutException
+   *   when the deadline has passed, without accepting a connection, also when one is waiting
    * @throws InterruptedException
    *   when the thread is interrupted
    * @throws java.nio.channels.AsynchronousCloseException
@@ -20,7 +25,7 @@ trait TcpListener extends AutoCloseable {
    * @throws java.nio.channels.ClosedChannelException
    *   when the listener was closed before
    */
-  def accept(): TcpConnection
+  def accept(deadline: Option[Deadline] = None): TcpConnection
 
   /**
    * Closes the listener; a thread blocked in `accept` gets an `AsynchronousCloseException`.

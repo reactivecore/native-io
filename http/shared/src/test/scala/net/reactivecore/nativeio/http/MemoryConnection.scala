@@ -2,6 +2,7 @@ package net.reactivecore.nativeio.http
 
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets.ISO_8859_1
+import scala.concurrent.duration.Deadline
 
 import net.reactivecore.nativeio.Connection
 
@@ -12,6 +13,9 @@ final class MemoryConnection(pieces: String*) extends Connection {
 
   private var interruptsWrite = false
   private var closed          = false
+
+  var readDeadline: Option[Deadline]  = None
+  var writeDeadline: Option[Deadline] = None
 
   /** Everything written so far. */
   def written: String = new String(output.toByteArray, ISO_8859_1)
