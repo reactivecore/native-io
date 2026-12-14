@@ -1,0 +1,140 @@
+package net.reactivecore.nativeio.http
+
+import java.io.EOFException
+
+import scala.annotation.tailrec
+
+import sttp.model.{HeaderNames, Method, StatusCode}
+
+import net.reactivecore.nativeio.Connection
+import net.reactivecore.nativeio.http.message._
+
+/**
+ * The client side of an HTTP/1.1 connection: writes requests and reads the response to each, in turn.
+ *
+ * Not thread-safe. The caller closes `connection`, also after an exception.
+ *
+ * @param connection
+ *   the connection to the server
+ * @param limits
+ *   limits for received responses
+ */
+final class HttpClientConnection(connection: Connection, limits: HttpLimits = HttpLimits()) {
+  private val input  = new MessageInput(connection)
+  private val output = new MessageOutput(connection)
+
+  private var state                            = HttpClientConnection.State.Ready
+  private var method                           = Method.GET
+  private var keepsConnection                  = true
+  private var requestFinished                  = true
+  private var responseBody: Option[BodyReader] = None
+
+  /** Whether another request may be sent: the last response is read to the end, and the server keeps the connection. */
+  def isReusable: Boolean = {
+    state == HttpClientConnection.State.Ready && keepsConnection && requestFinished && responseBody.forall(_.isFinished)
+  }
+
+  /**
+   * Writes a complete request. Adds `Content-Length` if there is a body or the method usually has one.
+   *
+   * @param head
+   *   request line and headers, with `Host`
+   * @param body
+   *   the body
+   * @throws IllegalArgumentException
+   *   when `head` is invalid or its `Content-Length` differs from the length of `body`; nothing is sent then
+   * @throws IllegalStateException
+   *   when the connection is not reusable
+   */
+  def writeRequest(head: RequestHead, body: Array[Byte] = Array.emptyByteArray): Unit = {
+    val declared = Framing.declaredLength(head)
+    require(declared.forall(_ == body.length), "Content-Length differs from the length of the body")
+    val expected = body.nonEmpty || HttpClientConnection.MethodsWithBody.contains(head.method)
+    val writer   = start(head, BodyLength.Fixed(body.length), addsHeader = declared.isEmpty && expected)
+    writer.write(body, 0, body.length)
+    writer.finish()
+  }
+
+  /**
+   * Starts a request whose body is written piece by piece. Without a `Content-Length` in `head`, the body is sent
+   * chunked.
+   *
+   * @param head
+   *   request line and headers, with `Host`
+   * @return
+   *   writes the body
+   * @throws IllegalArgumentException
+   *   when `head` is invalid, or has HTTP/1.0 without a `Content-Length`; nothing is sent then
+   * @throws IllegalStateException
+   *   when the connection is not reusable
+   */
+  def startRequest(head: RequestHead): BodyWriter = {
+    Framing.declaredLength(head) match {
+      case Some(bytes) => start(head, BodyLength.Fixed(bytes), addsHeader = false)
+      case None        =>
+        require(head.version == HttpVersion.Http11, "HTTP/1.0 needs a Content-Length")
+        start(head, BodyLength.Chunked, addsHeader = true)
+    }
+  }
+
+  /**
+   * Reads the response to the last request, blocking until it arrives. Skips interim responses (1xx) except 101; after
+   * that one, the body is everything the server sends in the new protocol.
+   *
+   * @return
+   *   the response; its body has to be read to the end before the next request
+   * @throws HttpException
+   *   when the response is malformed
+   * @throws java.io.EOFException
+   *   when the connection ends before or within the response
+   * @throws IllegalStateException
+   *   when no response is outstanding
+   */
+  def readResponse(): Response = {
+    if (state != HttpClientConnection.State.AwaitingResponse) {
+      throw new IllegalStateException("There is no request without a response")
+    }
+    output.flush()
+    if (input.atEnd()) {
+      throw new EOFException("Connection ended before the response")
+    }
+    state = HttpClientConnection.State.Broken
+    val head   = readFinalHead()
+    val length = BodyLength.ofResponse(method, head, limits)
+    val body   = BodyReader(input, length, limits)
+    responseBody = Some(body)
+    keepsConnection &&= length != BodyLength.UntilEnd && Framing.keepsConnection(head, head.version)
+    state = HttpClientConnection.State.Ready
+    new Response(head, body)
+  }
+
+  private def start(head: RequestHead, length: BodyLength, addsHeader: Boolean): BodyWriter = {
+    if (!isReusable) {
+      throw new IllegalStateException("The connection cannot take another request")
+    }
+    require(head.headers(HeaderNames.Host).size == 1, "A request needs one Host header")
+    val framing = if (addsHeader) Framing.header(length) else None
+    HeadWriter.writeRequest(output, head.copy(headers = head.headers ++ framing))
+    state = HttpClientConnection.State.AwaitingResponse
+    method = head.method
+    keepsConnection = Framing.keepsConnection(head, head.version)
+    requestFinished = false
+    new MessageBodyWriter(output, Some(length), () => requestFinished = true)
+  }
+
+  @tailrec
+  private def readFinalHead(): ResponseHead = {
+    val head = HeadReader.readResponse(input, limits)
+    if (head.status.isInformational && head.status != StatusCode.SwitchingProtocols) readFinalHead() else head
+  }
+}
+
+private object HttpClientConnection {
+
+  enum State {
+    case Ready, AwaitingResponse, Broken
+  }
+
+  /** Methods whose requests carry a `Content-Length` even without a body. */
+  private val MethodsWithBody = Set(Method.POST, Method.PUT, Method.PATCH)
+}

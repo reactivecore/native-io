@@ -1,0 +1,154 @@
+package net.reactivecore.nativeio.http
+
+import sttp.model.{Header, HeaderNames, Method, StatusCode}
+
+import net.reactivecore.nativeio.Connection
+import net.reactivecore.nativeio.http.message._
+
+/**
+ * The server side of an HTTP/1.1 connection: reads requests and writes one response to each, in turn.
+ *
+ * Not thread-safe. The caller closes `connection`, also after an exception.
+ *
+ * @param connection
+ *   the connection to the client
+ * @param limits
+ *   limits for received requests
+ */
+final class HttpServerConnection(connection: Connection, limits: HttpLimits = HttpLimits()) {
+  private val input  = new MessageInput(connection)
+  private val output = new MessageOutput(connection)
+
+  private var state                     = HttpServerConnection.State.AwaitingRequest
+  private var keepsConnection           = true
+  private var method                    = Method.GET
+  private var version                   = HttpVersion.Http11
+  private var body: Option[RequestBody] = None
+
+  /** Whether the connection may serve another request once the current response is finished. */
+  def isReusable: Boolean = keepsConnection
+
+  /**
+   * Reads the next request, blocking until it arrives. Skips what is left of the previous request's body.
+   *
+   * @return
+   *   the request, or `None` when no further request can follow on this connection
+   * @throws HttpException
+   *   when the request is refused; a response with the exception's status may then be written
+   * @throws java.io.EOFException
+   *   when the connection ends within the request
+   * @throws IllegalStateException
+   *   when the response to the previous request is not finished
+   */
+  def readRequest(): Option[Request] = {
+    checkState(state == HttpServerConnection.State.AwaitingRequest, "The previous response is not finished")
+    if (!keepsConnection || !body.forall(_.drain(limits.maxDrain)) || input.atEnd()) {
+      keepsConnection = false
+      None
+    } else {
+      state = HttpServerConnection.State.AwaitingResponse
+      keepsConnection = false
+      method = Method.GET
+      version = HttpVersion.Http11
+      body = None
+      val request = HeadReader.readRequest(input, limits).map(receive)
+      if (request.isEmpty) {
+        state = HttpServerConnection.State.AwaitingRequest
+      }
+      request
+    }
+  }
+
+  /**
+   * Writes a complete response. Adds `Content-Length`, and `Connection: close` if no further request can follow.
+   *
+   * @param head
+   *   status and headers
+   * @param body
+   *   the body; dropped for `HEAD` requests and for the statuses 204 and 304
+   * @throws IllegalArgumentException
+   *   when `head` is invalid or its `Content-Length` differs from the length of `body`; nothing is sent then
+   * @throws IllegalStateException
+   *   when there is no request to answer
+   */
+  def writeResponse(head: ResponseHead, body: Array[Byte] = Array.emptyByteArray): Unit = {
+    val declared = Framing.declaredLength(head)
+    val dropped  = BodyLength.isBodiless(method, head.status)
+    require(dropped || declared.forall(_ == body.length), "Content-Length differs from the length of the body")
+    val writer   = start(head, BodyLength.Fixed(body.length))
+    writer.write(body, 0, body.length)
+    writer.finish()
+  }
+
+  /**
+   * Starts a response whose body is written piece by piece. Without a `Content-Length` in `head`, the body is sent
+   * chunked, or until the end of the connection to a client with HTTP/1.0.
+   *
+   * @param head
+   *   status and headers
+   * @return
+   *   writes the body; has to be finished before the next request
+   * @throws IllegalArgumentException
+   *   when `head` is invalid; nothing is sent then
+   * @throws IllegalStateException
+   *   when there is no request to answer
+   */
+  def startResponse(head: ResponseHead): BodyWriter = {
+    val chunks     = version == HttpVersion.Http11 && head.version == HttpVersion.Http11
+    val undeclared = if (chunks) BodyLength.Chunked else BodyLength.UntilEnd
+    start(head, Framing.declaredLength(head).fold(undeclared)(BodyLength.Fixed(_)))
+  }
+
+  private def receive(head: RequestHead): Request = {
+    method = head.method
+    version = head.version
+    val reader      = BodyReader(input, BodyLength.ofRequest(head, limits), limits)
+    val requestBody = new RequestBody(reader, Framing.expectsContinue(head, head.version), () => sendContinue())
+    body = Some(requestBody)
+    keepsConnection = Framing.keepsConnection(head, head.version)
+    new Request(head, requestBody)
+  }
+
+  private def start(head: ResponseHead, length: BodyLength): BodyWriter = {
+    checkState(state == HttpServerConnection.State.AwaitingResponse, "There is no request to answer")
+    require(!head.status.isInformational, "Interim responses are not supported")
+    val bodyLength = if (BodyLength.isBodiless(method, head.status)) None else Some(length)
+    val keeps      = keepsConnection && body.forall(_.isReadable) && Framing.keepsConnection(head, head.version)
+    HeadWriter.writeResponse(output, head.copy(headers = completeHeaders(head, bodyLength, keeps = keeps)))
+    body.foreach(_.abandonIfWaiting())
+    keepsConnection = keeps
+    state = HttpServerConnection.State.Responding
+    new MessageBodyWriter(output, bodyLength, () => state = HttpServerConnection.State.AwaitingRequest)
+  }
+
+  private def completeHeaders(head: ResponseHead, length: Option[BodyLength], keeps: Boolean): Seq[Header] = {
+    val framing = length.flatMap(Framing.header).filter(header => head.header(header.name).isEmpty)
+    val close   = Option.when(!keeps && Framing.keepsConnection(head, HttpVersion.Http11)) {
+      Header(HeaderNames.Connection, "close")
+    }
+    val headers = if (head.status == StatusCode.NoContent) {
+      head.headers.filterNot(_.is(HeaderNames.ContentLength))
+    } else {
+      head.headers
+    }
+    headers ++ framing ++ close
+  }
+
+  private def sendContinue(): Unit = {
+    HeadWriter.writeResponse(output, ResponseHead(StatusCode.Continue))
+    output.flush()
+  }
+
+  private def checkState(valid: Boolean, message: String): Unit = {
+    if (!valid) {
+      throw new IllegalStateException(message)
+    }
+  }
+}
+
+private object HttpServerConnection {
+
+  enum State {
+    case AwaitingRequest, AwaitingResponse, Responding
+  }
+}
