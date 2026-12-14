@@ -23,10 +23,16 @@ private[nativeio] final class Resolver(lookup: String => Array[InetAddress]) {
   }
 
   /**
-   * Returns the addresses of `host`, blocking until the lookup ends; an IP literal is parsed in the calling thread.
+   * Looks up the addresses of a host, blocking until the lookup ends.
    *
-   * Throws `UnknownHostException` when `host` does not resolve and `InterruptedException` when the thread is
-   * interrupted.
+   * @param host
+   *   host name, or an IP address, which is parsed in the calling thread
+   * @return
+   *   the addresses in the order to try them
+   * @throws java.net.UnknownHostException
+   *   when `host` does not resolve
+   * @throws InterruptedException
+   *   when the thread is interrupted
    */
   def resolve(host: String): Seq[InetAddress] = {
     if (Resolver.isIpLiteral(host)) {

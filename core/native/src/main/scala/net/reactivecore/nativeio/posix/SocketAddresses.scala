@@ -28,7 +28,14 @@ private[nativeio] object SocketAddresses {
     }
   }
 
-  /** Encodes `address` into zeroed `storage`; returns the length of the encoded address. */
+  /**
+   * Encodes an address for the operating system.
+   *
+   * @param storage
+   *   takes the encoded address; zeroed before
+   * @return
+   *   the length of the encoded address
+   */
   def encode(address: InetSocketAddress, storage: Ptr[sockaddr_storage]): Int = {
     val networkPort = htons(address.getPort.toUShort)
     address.getAddress match {

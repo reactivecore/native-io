@@ -41,7 +41,12 @@ private[nativeio] object TlsEngines {
     engine.setSSLParameters(parameters)
   }
 
-  /** Encodes the name sent to the server; throws `TlsException` when it is not a valid host name. */
+  /**
+   * Encodes the name sent to the server.
+   *
+   * @throws TlsException
+   *   when `name` is not a valid host name
+   */
   private def sentName(name: String): SNIHostName = {
     try {
       new SNIHostName(name)

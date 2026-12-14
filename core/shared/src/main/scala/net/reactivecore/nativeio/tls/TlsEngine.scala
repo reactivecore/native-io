@@ -16,7 +16,12 @@ private[nativeio] trait TlsEngine {
   /** Adds the first `length` encrypted bytes of `buffer`, received from the peer. */
   def receive(buffer: Array[Byte], length: Int): Unit
 
-  /** Decrypts into `buffer`; returns the count, `0` when more received bytes are needed, `-1` at the peer's goodbye. */
+  /**
+   * Decrypts received bytes into `buffer`.
+   *
+   * @return
+   *   the number of decrypted bytes, `0` when more received bytes are needed, `-1` at the peer's goodbye
+   */
   def decrypt(buffer: Array[Byte], offset: Int, length: Int): Int
 
   /** Encrypts `length` bytes of `buffer` into the output. */

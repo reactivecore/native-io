@@ -2,7 +2,7 @@ package net.reactivecore.nativeio
 
 import java.net.InetSocketAddress
 
-/** A TCP connection, accepted by a `TcpListener` or opened with `TcpConnection.connect`. */
+/** A TCP connection, accepted by a [[TcpListener]] or opened with [[TcpConnection.connect]]. */
 trait TcpConnection extends Connection {
 
   /** Returns the local end of the connection. */
@@ -16,21 +16,46 @@ trait TcpConnection extends Connection {
 object TcpConnection {
 
   /**
-   * Connects to `port` of `host`, trying its addresses in order until one accepts; blocks until connected.
+   * Connects to a host, trying its addresses in order until one accepts; blocks until connected.
    *
-   * Throws `UnknownHostException` when `host` does not resolve, the last address's `IOException` (such as
-   * `ConnectException`) when no address accepts, and `InterruptedException` when the thread is interrupted, without
-   * leaving an open socket.
+   * @param host
+   *   host name or IP address
+   * @param port
+   *   TCP port on the host
+   * @param options
+   *   configures the connection
+   * @return
+   *   the open connection
+   * @throws java.net.UnknownHostException
+   *   when `host` does not resolve
+   * @throws java.io.IOException
+   *   when no address accepts: the failure of the last one, such as `ConnectException`
+   * @throws InterruptedException
+   *   when the thread is interrupted, without leaving an open socket
    */
   def connect(host: String, port: Int, options: ConnectOptions = ConnectOptions()): TcpConnection = {
     Connector.connect(host, port, options)
   }
 }
 
-/** Configures an outgoing connection. */
+/**
+ * Configures an outgoing connection.
+ *
+ * @param connection
+ *   options that accepted connections have as well
+ */
 case class ConnectOptions(connection: ConnectionOptions = ConnectionOptions())
 
-/** Configures a TCP connection; a buffer size of `None` keeps the operating system's default. */
+/**
+ * Configures a TCP connection.
+ *
+ * @param tcpNoDelay
+ *   sends small writes at once instead of collecting them (`TCP_NODELAY`)
+ * @param sendBufferSize
+ *   bytes of the send buffer; `None` keeps the operating system's default
+ * @param receiveBufferSize
+ *   bytes of the receive buffer; `None` keeps the operating system's default
+ */
 case class ConnectionOptions(
     tcpNoDelay: Boolean = true,
     sendBufferSize: Option[Int] = None,

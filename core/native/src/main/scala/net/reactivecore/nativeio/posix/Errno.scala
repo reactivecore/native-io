@@ -10,7 +10,12 @@ import scala.scalanative.unsafe.fromCString
 /** Turns failed system calls into exceptions. */
 private[nativeio] object Errno {
 
-  /** Returns `result`, or throws the exception for the current `errno` when it is negative. */
+  /**
+   * Returns `result` unless it is negative.
+   *
+   * @throws IOException
+   *   for the current `errno` when `result` is negative
+   */
   def check(result: Int, operation: String): Int = {
     if (result < 0) throw exception(operation, libcErrno.errno) else result
   }
@@ -24,8 +29,11 @@ private[nativeio] object Errno {
   }
 
   /**
-   * Returns the exception for a failed connect: `ConnectException` when refused or timed out, `NoRouteToHostException`
-   * when the host is unreachable, otherwise `SocketException`.
+   * Returns the exception for a failed connect.
+   *
+   * @return
+   *   a `ConnectException` when refused or timed out, a `NoRouteToHostException` when the host is unreachable,
+   *   otherwise a `SocketException`
    */
   def connectException(operation: String, code: Int): IOException = {
     val message = s"$operation: ${fromCString(string.strerror(code))}"

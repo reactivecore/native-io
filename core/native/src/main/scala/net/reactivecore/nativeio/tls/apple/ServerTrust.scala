@@ -16,7 +16,12 @@ private[apple] final class ServerTrust(serverName: ServerName, verification: Tls
     case _                                        => None
   }
 
-  /** Throws `TlsException` when the certificate the server sent on `context` is not accepted. */
+  /**
+   * Checks the certificate the server sent on `context`.
+   *
+   * @throws TlsException
+   *   when the certificate is not accepted
+   */
   def check(context: SSLContextRef): Unit = {
     if (verification != TlsVerification.InsecureAcceptAll) {
       val result = stackalloc[SecTrustRef]()
@@ -60,7 +65,12 @@ private[apple] final class ServerTrust(serverName: ServerName, verification: Tls
 private object ServerTrust {
   private val Certificate = "(?s)-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----".r
 
-  /** Returns the certificates of `pem` in binary form; throws `TlsException` when there is none. */
+  /**
+   * Returns the certificates of `pem` in binary form.
+   *
+   * @throws TlsException
+   *   when `pem` holds no certificate
+   */
   private def parse(pem: String): List[Array[Byte]] = {
     val certificates =
       try {

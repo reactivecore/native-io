@@ -18,7 +18,12 @@ private[apple] object ByteQueue {
     queue._4 = queue._4 + count
   }
 
-  /** Moves up to `count` bytes to `target`; returns how many. */
+  /**
+   * Moves up to `count` bytes to `target`.
+   *
+   * @return
+   *   the number of bytes moved
+   */
   def take(queue: Ptr[ByteQueue], target: Ptr[Byte], count: CSize): CSize = {
     val taken = if (count < size(queue)) count else size(queue)
     if (taken > 0.toUSize) {

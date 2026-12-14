@@ -20,8 +20,10 @@ private[nativeio] final class Poller[H](backend: PollBackend[H], name: String) {
   /**
    * Parks the current thread until `handle` may be ready for `interest`; several threads may await the same.
    *
-   * Throws `InterruptedException` when the thread is interrupted and `AsynchronousCloseException` when the handle is
-   * closed meanwhile.
+   * @throws InterruptedException
+   *   when the thread is interrupted
+   * @throws java.nio.channels.AsynchronousCloseException
+   *   when the handle is closed meanwhile
    */
   def await(handle: H, interest: Interest): Unit = {
     val waiter = register(handle, interest)

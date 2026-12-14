@@ -12,7 +12,10 @@ private[nativeio] object Connector {
   }
 
   /**
-   * Connects to the first of `addresses` that accepts; throws the last failure, with the earlier ones suppressed.
+   * Connects to the first of `addresses` that accepts.
+   *
+   * @throws IOException
+   *   when no address accepts: the last failure, with the earlier ones suppressed
    */
   def connectFirst(addresses: List[InetAddress], port: Int, options: ConnectOptions): TcpConnection = {
     attempt(addresses, port, options, failures = Nil)

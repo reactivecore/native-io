@@ -100,7 +100,10 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
   }
 
   /**
-   * Passes the next bytes of the peer to the engine; throws `TlsException` with `endMessage` at the end of the stream.
+   * Passes the next bytes of the peer to the engine.
+   *
+   * @throws TlsException
+   *   with `endMessage` at the end of the stream
    */
   private def receive(endMessage: String): Unit = {
     val count = connection.read(received, 0, received.length)

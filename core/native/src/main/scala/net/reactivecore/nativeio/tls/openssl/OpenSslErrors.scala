@@ -12,14 +12,24 @@ private[openssl] object OpenSslErrors {
   /** Length that OpenSSL's error messages are cut to. */
   private val MaxMessageLength = 256
 
-  /** Throws the pending error when `result` is not positive. */
+  /**
+   * Checks the result of a call.
+   *
+   * @throws TlsException
+   *   with the pending error when `result` is not positive
+   */
   def check(result: Int, operation: String): Unit = {
     if (result <= 0) {
       throw exception(operation)
     }
   }
 
-  /** Returns `pointer`, or throws the pending error when it is null. */
+  /**
+   * Returns `pointer` unless it is null.
+   *
+   * @throws TlsException
+   *   with the pending error when `pointer` is null
+   */
   def notNull(pointer: Ptr[Byte], operation: String): Ptr[Byte] = {
     if (pointer == null) throw exception(operation) else pointer
   }

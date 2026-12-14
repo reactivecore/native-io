@@ -6,18 +6,28 @@ import net.reactivecore.nativeio.tls.{ServerName, TlsConnection, TlsEngines}
 object Tls {
 
   /**
-   * Starts TLS as the client over `connection`; blocks until the handshake is done.
+   * Starts TLS as the client over a connection; blocks until the handshake is done.
    *
-   * `serverName` is the host name or IP address the server's certificate must be issued for; a host name is also sent
-   * to the server (SNI). The returned connection owns `connection`: closing it closes both, without telling the peer;
-   * `shutdownOutput` tells it. Reading after `shutdownOutput` is guaranteed with TLS 1.3 only; with TLS 1.2 it may
-   * throw a `TlsException`.
+   * Closing the returned connection closes both, without telling the peer; `shutdownOutput` tells it. Reading after
+   * `shutdownOutput` is guaranteed with TLS 1.3 only; with TLS 1.2 it may throw a [[TlsException]].
    *
-   * Reading throws a `TlsException` when the peer ends the stream without announcing it or asks for a renegotiation. A
-   * write that fails or is interrupted makes later writes fail.
+   * Reading throws a [[TlsException]] when the peer ends the stream without announcing it or asks for a renegotiation.
+   * A write that fails or is interrupted makes later writes fail.
    *
-   * Throws `TlsException` when the handshake fails or the certificate is rejected, the `IOException` of `connection`
-   * when that fails, and `InterruptedException` when the thread is interrupted; `connection` is closed then.
+   * @param connection
+   *   the connection to secure; owned by the returned one, and closed when this method throws
+   * @param serverName
+   *   host name or IP address the server's certificate must be issued for; a host name is also sent to the server (SNI)
+   * @param options
+   *   configures the certificate check
+   * @return
+   *   the secured connection
+   * @throws TlsException
+   *   when the handshake fails or the certificate is rejected
+   * @throws java.io.IOException
+   *   when `connection` fails
+   * @throws InterruptedException
+   *   when the thread is interrupted
    */
   def client(
       connection: Connection,
@@ -43,7 +53,12 @@ object Tls {
   }
 }
 
-/** Configures the client side of a TLS connection. */
+/**
+ * Configures the client side of a TLS connection.
+ *
+ * @param verification
+ *   decides which server certificates are accepted
+ */
 case class TlsClientOptions(verification: TlsVerification = TlsVerification.System)
 
 /** Decides which server certificates are accepted. */
@@ -52,7 +67,12 @@ enum TlsVerification {
   /** Accepts certificates issued for the server name by an authority the system trusts; the JVM has its own list. */
   case System
 
-  /** Accepts certificates issued for the server name by one of the given authorities only, in PEM format. */
+  /**
+   * Accepts certificates issued for the server name by one of the given authorities only.
+   *
+   * @param pem
+   *   the certificates of the authorities, in PEM format
+   */
   case TrustedCertificates(pem: String)
 
   /**

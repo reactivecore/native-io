@@ -19,7 +19,14 @@ private[apple] object CoreFoundation {
     using(string, "Creating a string")(body)
   }
 
-  /** Runs `body` with `value`, which it releases afterwards; throws `TlsException` when `value` is null. */
+  /**
+   * Runs `body` with `value`, which it releases afterwards.
+   *
+   * @param operation
+   *   names the origin of `value` in the exception
+   * @throws TlsException
+   *   when `value` is null
+   */
   def using[A](value: CFTypeRef, operation: String)(body: CFTypeRef => A): A = {
     if (value == null) {
       throw new TlsException(s"$operation failed")
@@ -31,7 +38,12 @@ private[apple] object CoreFoundation {
     }
   }
 
-  /** Throws `TlsException` when `status` is an error. */
+  /**
+   * Checks the status of a call.
+   *
+   * @throws TlsException
+   *   when `status` is an error
+   */
   def check(status: OSStatus, operation: String): Unit = {
     if (status != errSecSuccess) {
       throw exception(status, operation)
