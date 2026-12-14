@@ -10,7 +10,7 @@ import scala.scalanative.unsigned._
 import net.reactivecore.nativeio.poll.Interest
 import net.reactivecore.nativeio.posix.{Descriptor, Errno, Sockets}
 
-private[nativeio] final class NativeTcpConnection(descriptor: Descriptor, val remoteAddress: InetSocketAddress)
+private[nativeio] final class NativeTcpConnection(val descriptor: Descriptor, val remoteAddress: InetSocketAddress)
     extends TcpConnection {
 
   val localAddress: InetSocketAddress = Sockets.localAddress(descriptor.fd)

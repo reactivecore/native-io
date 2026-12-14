@@ -57,6 +57,7 @@ private[nativeio] object Sockets {
 
   def configure(fd: Int, options: ConnectionOptions): Unit = {
     setOption(fd, level = IPPROTO_TCP, name = TCP_NODELAY, value = if (options.tcpNoDelay) 1 else 0)
+    setOption(fd, level = SOL_SOCKET, name = SO_KEEPALIVE, value = if (options.keepAlive) 1 else 0)
     options.sendBufferSize.foreach(size => setOption(fd, level = SOL_SOCKET, name = SO_SNDBUF, value = size))
     options.receiveBufferSize.foreach(size => setOption(fd, level = SOL_SOCKET, name = SO_RCVBUF, value = size))
   }

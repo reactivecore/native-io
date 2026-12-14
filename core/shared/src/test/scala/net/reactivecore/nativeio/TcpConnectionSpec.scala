@@ -22,6 +22,20 @@ class TcpConnectionSpec extends munit.FunSuite {
     }
   }
 
+  test("accepted and opened connections probe idle peers when told to") {
+    Seq(true, false).foreach { keepAlive =>
+      val options = ConnectionOptions(keepAlive = keepAlive)
+      withListener(options = ListenOptions(connection = options)) { listener =>
+        Using.Manager { use =>
+          val port   = listener.localAddress.getPort
+          val opened = use(TcpConnection.connect("127.0.0.1", port, ConnectOptions(connection = options)))
+          assertEquals(SocketState.keepAlive(opened), keepAlive)
+          assertEquals(SocketState.keepAlive(use(listener.accept())), keepAlive)
+        }.get
+      }
+    }
+  }
+
   test("a refused connection throws ConnectException") {
     val port = withListener()(_.localAddress.getPort)
     intercept[ConnectException](TcpConnection.connect("127.0.0.1", port))

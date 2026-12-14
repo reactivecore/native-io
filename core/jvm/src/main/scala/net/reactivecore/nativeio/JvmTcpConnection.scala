@@ -6,7 +6,7 @@ import java.nio.channels.SocketChannel
 
 import net.reactivecore.nativeio.poll.Interest
 
-private[nativeio] final class JvmTcpConnection(channel: SocketChannel) extends TcpConnection {
+private[nativeio] final class JvmTcpConnection(val channel: SocketChannel) extends TcpConnection {
 
   val localAddress: InetSocketAddress  = channel.getLocalAddress.asInstanceOf[InetSocketAddress]
   val remoteAddress: InetSocketAddress = channel.getRemoteAddress.asInstanceOf[InetSocketAddress]

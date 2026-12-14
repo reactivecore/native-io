@@ -67,6 +67,7 @@ private[nativeio] object TcpPlatform {
 
   def configure(channel: NetworkChannel, options: ConnectionOptions): Unit = {
     channel.setOption(StandardSocketOptions.TCP_NODELAY, Boolean.box(options.tcpNoDelay))
+    channel.setOption(StandardSocketOptions.SO_KEEPALIVE, Boolean.box(options.keepAlive))
     options.sendBufferSize.foreach(size => channel.setOption(StandardSocketOptions.SO_SNDBUF, Int.box(size)))
     options.receiveBufferSize.foreach(size => channel.setOption(StandardSocketOptions.SO_RCVBUF, Int.box(size)))
   }
