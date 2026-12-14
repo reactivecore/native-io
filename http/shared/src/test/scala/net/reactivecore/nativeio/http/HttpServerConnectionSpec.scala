@@ -1,9 +1,10 @@
 package net.reactivecore.nativeio.http
 
-import java.io.EOFException
+import java.io.{EOFException, IOException}
 
 import sttp.model.{Header, StatusCode}
 
+import net.reactivecore.nativeio.Fork
 import net.reactivecore.nativeio.TestConnections.{readAll, writeAll}
 
 class HttpServerConnectionSpec extends munit.FunSuite {
@@ -100,6 +101,38 @@ class HttpServerConnectionSpec extends munit.FunSuite {
     http.writeResponse(ResponseHead(refused.status))
     assertEquals(connection.written, "HTTP/1.1 400 \r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
     assert(http.readRequest().isEmpty)
+  }
+
+  test("answers a refused request in the version and for the method of the client") {
+    Seq("GET / HTTP/1.0\r\n" -> "hello", "HEAD / HTTP/1.1\r\n" -> "", "GET /\r\n" -> "hello").foreach {
+      case (requestLine, body) =>
+        val connection = new MemoryConnection(s"${requestLine}malformed\r\n\r\n")
+        val http       = new HttpServerConnection(connection)
+        intercept[HttpException](http.readRequest())
+        stream(http, ResponseHead(StatusCode.BadRequest))
+        assertEquals(connection.written, s"HTTP/1.1 400 \r\nConnection: close\r\n\r\n$body")
+    }
+  }
+
+  test("refuses to open a tunnel") {
+    val text = response("CONNECT x:443 HTTP/1.1\r\nHost: x\r\n\r\n") { http =>
+      intercept[IllegalArgumentException](http.writeResponse(ok))
+      http.writeResponse(ResponseHead(StatusCode.MethodNotAllowed))
+    }
+    assertEquals(text, "405 \r\nContent-Length: 0\r\n\r\n")
+  }
+
+  test("does not complete a response after an interrupted write") {
+    val connection = new MemoryConnection(get + get)
+    val http       = new HttpServerConnection(connection)
+    http.readRequest()
+    val writer     = http.startResponse(ok)
+    writeAll(writer, "hello".getBytes)
+    connection.interruptNextWrite()
+    assert(new Fork(writer.flush()).join().left.exists(_.isInstanceOf[InterruptedException]))
+    intercept[IOException](writer.finish())
+    intercept[IllegalStateException](http.readRequest())
+    assertEquals(connection.written, "")
   }
 
   test("answers a request with a refused body and ends the connection") {

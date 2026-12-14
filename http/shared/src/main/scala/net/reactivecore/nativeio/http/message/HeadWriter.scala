@@ -18,7 +18,7 @@ private[http] object HeadWriter {
 
   /** Writes the head of a response, with an empty reason phrase. */
   def writeResponse(output: MessageOutput, head: ResponseHead): Unit = {
-    require(head.status.code >= 100 && head.status.code <= 999, "Invalid status code")
+    require(head.status.code >= MinStatus && head.status.code <= MaxStatus, "Invalid status code")
     writeLines(output, s"${head.version.text} ${head.status.code} ", head.headers)
   }
 
@@ -36,4 +36,10 @@ private[http] object HeadWriter {
     }
     headers.map(header => s"${header.name}: ${header.value}\r\n").mkString("", "", "\r\n")
   }
+
+  /** Lowest status code of three digits. */
+  private val MinStatus = 100
+
+  /** Highest status code of three digits. */
+  private val MaxStatus = 999
 }

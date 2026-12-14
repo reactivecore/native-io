@@ -1,11 +1,9 @@
 package net.reactivecore.nativeio.http.message
 
-import java.io.{EOFException, IOException}
-
-import sttp.model.StatusCode
+import java.io.EOFException
 
 import net.reactivecore.nativeio.ByteReader
-import net.reactivecore.nativeio.http.{HttpException, HttpLimits}
+import net.reactivecore.nativeio.http.HttpLimits
 
 /** Reads the body of one message, up to its end. */
 private[http] trait BodyReader extends ByteReader {
@@ -25,7 +23,7 @@ private[http] object BodyReader {
 }
 
 /** Reads `bytes` bytes. */
-private final class FixedBodyReader(input: MessageInput, bytes: Long) extends BodyReader {
+private[message] final class FixedBodyReader(input: MessageInput, bytes: Long) extends BodyReader {
   private var remaining = bytes
 
   def isFinished: Boolean = remaining == 0
@@ -60,73 +58,4 @@ private final class RemainingBodyReader(input: MessageInput, limits: HttpLimits)
     BodyLength.checkLimit(total, limits)
     count
   }
-}
-
-/** Reads chunks, checking and dropping their extensions and the trailers. */
-private final class ChunkedBodyReader(input: MessageInput, limits: HttpLimits) extends BodyReader {
-  private var chunk: BodyReader = new FixedBodyReader(input, 0)
-  private var total             = 0L
-  private var state             = ChunkedBodyReader.State.BeforeFirstChunk
-
-  def isFinished: Boolean = state == ChunkedBodyReader.State.Finished
-
-  def read(buffer: Array[Byte], offset: Int, length: Int): Int = {
-    if (length == 0) {
-      0
-    } else {
-      if (chunk.isFinished && !isFinished) {
-        startChunk()
-      }
-      chunk.read(buffer, offset, length)
-    }
-  }
-
-  private def startChunk(): Unit = {
-    if (state == ChunkedBodyReader.State.Broken) {
-      throw new IOException("Reading the body failed before")
-    }
-    val first = state == ChunkedBodyReader.State.BeforeFirstChunk
-    state = ChunkedBodyReader.State.Broken
-    if (!first) {
-      input.readLine(0, StatusCode.BadRequest)
-    }
-    val size  = readSize()
-    total += size
-    BodyLength.checkLimit(total, limits)
-    if (size == 0) {
-      HeadReader.readHeaders(input, limits)
-      state = ChunkedBodyReader.State.Finished
-    } else {
-      chunk = new FixedBodyReader(input, size)
-      state = ChunkedBodyReader.State.InChunks
-    }
-  }
-
-  private def readSize(): Long = {
-    val line              = input.readLine(ChunkedBodyReader.MaxSizeLine, StatusCode.BadRequest)
-    val (size, extension) = line.span(Syntax.isHexDigit)
-    val valid             = size.nonEmpty && size.length <= ChunkedBodyReader.MaxSizeDigits
-    if (!valid || !isExtension(extension)) {
-      throw new HttpException(StatusCode.BadRequest, "Malformed chunk size")
-    }
-    java.lang.Long.parseLong(size, 16)
-  }
-
-  /** Whether `text` is empty or starts with `;` and a name. */
-  private def isExtension(text: String): Boolean = {
-    text.isEmpty || (text.startsWith(";") && Syntax.isToken(text.slice(1, 2)) && Syntax.isFieldValue(text))
-  }
-}
-
-private object ChunkedBodyReader {
-
-  enum State {
-    case BeforeFirstChunk, InChunks, Finished, Broken
-  }
-
-  /** Most characters of a line with a chunk size and its extensions. */
-  private val MaxSizeLine = 1024
-
-  /** Most digits of a chunk size. */
-  private val MaxSizeDigits = 12
 }

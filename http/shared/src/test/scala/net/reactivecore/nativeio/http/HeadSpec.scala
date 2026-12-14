@@ -48,6 +48,7 @@ class HeadSpec extends munit.FunSuite {
     "space at the end"               -> "GET / HTTP/1.1 \r\n\r\n",
     "invalid method"                 -> "G@T / HTTP/1.1\r\n\r\n",
     "relative target"                -> "GET a HTTP/1.1\r\n\r\n",
+    "relative target with a URI"     -> "GET a?b=http://x HTTP/1.1\r\n\r\n",
     "character beyond ASCII"         -> "GET /é HTTP/1.1\r\n\r\n",
     "LF without CR"                  -> "GET / HTTP/1.1\nHost: x\r\n\r\n",
     "CR without LF"                  -> "GET / HTTP/1.1\r\nHost: x\rA: b\r\n\r\n",
@@ -113,12 +114,13 @@ class HeadSpec extends munit.FunSuite {
     assertEquals(connection.written, "")
   }
 
-  private def readRequest(connection: MemoryConnection): Option[RequestHead] = {
-    HeadReader.readRequest(new MessageInput(connection), HttpLimits())
-  }
+  private def readRequest(connection: MemoryConnection): Option[RequestHead] = readRequest(connection, HttpLimits())
 
-  private def readRequest(text: String): Option[RequestHead] = {
-    HeadReader.readRequest(new MessageInput(new MemoryConnection(text)), limits)
+  private def readRequest(text: String): Option[RequestHead] = readRequest(new MemoryConnection(text), limits)
+
+  private def readRequest(connection: MemoryConnection, limits: HttpLimits): Option[RequestHead] = {
+    val input = new MessageInput(connection)
+    HeadReader.readRequestLine(input, limits).map(HeadReader.readRequestHeaders(_, input, limits))
   }
 
   private def readResponse(connection: MemoryConnection): ResponseHead = {

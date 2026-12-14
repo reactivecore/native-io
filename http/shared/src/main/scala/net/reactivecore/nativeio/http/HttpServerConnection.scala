@@ -8,7 +8,8 @@ import net.reactivecore.nativeio.http.message._
 /**
  * The server side of an HTTP/1.1 connection: reads requests and writes one response to each, in turn.
  *
- * Not thread-safe. The caller closes `connection`, also after an exception.
+ * Not thread-safe. The caller closes `connection`, also after an exception. Switching to another protocol is not
+ * supported: responses with a status of 1xx, or of 2xx to `CONNECT`, are refused as invalid.
  *
  * @param connection
  *   the connection to the client
@@ -49,9 +50,9 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
       state = HttpServerConnection.State.AwaitingResponse
       keepsConnection = false
       method = Method.GET
-      version = HttpVersion.Http11
+      version = HttpVersion.Http10
       body = None
-      val request = HeadReader.readRequest(input, limits).map(receive)
+      val request = HeadReader.readRequestLine(input, limits).map(receive)
       if (request.isEmpty) {
         state = HttpServerConnection.State.AwaitingRequest
       }
@@ -99,9 +100,10 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
     start(head, Framing.declaredLength(head).fold(undeclared)(BodyLength.Fixed(_)))
   }
 
-  private def receive(head: RequestHead): Request = {
-    method = head.method
-    version = head.version
+  private def receive(requestLine: RequestHead): Request = {
+    method = requestLine.method
+    version = requestLine.version
+    val head        = HeadReader.readRequestHeaders(requestLine, input, limits)
     val reader      = BodyReader(input, BodyLength.ofRequest(head, limits), limits)
     val requestBody = new RequestBody(reader, Framing.expectsContinue(head, head.version), () => sendContinue())
     body = Some(requestBody)
@@ -112,6 +114,7 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   private def start(head: ResponseHead, length: BodyLength): BodyWriter = {
     checkState(state == HttpServerConnection.State.AwaitingResponse, "There is no request to answer")
     require(!head.status.isInformational, "Interim responses are not supported")
+    require(!BodyLength.startsTunnel(method, head.status), "Tunnels are not supported")
     val bodyLength = if (BodyLength.isBodiless(method, head.status)) None else Some(length)
     val keeps      = keepsConnection && body.forall(_.isReadable) && Framing.keepsConnection(head, head.version)
     HeadWriter.writeResponse(output, head.copy(headers = completeHeaders(head, bodyLength, keeps = keeps)))

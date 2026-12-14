@@ -29,9 +29,13 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
   private var requestFinished                  = true
   private var responseBody: Option[BodyReader] = None
 
-  /** Whether another request may be sent: the last response is read to the end, and the server keeps the connection. */
+  /**
+   * Whether another request may be sent: the last response is read to the end, the server keeps the connection, and it
+   * has sent nothing beyond that response.
+   */
   def isReusable: Boolean = {
-    state == HttpClientConnection.State.Ready && keepsConnection && requestFinished && responseBody.forall(_.isFinished)
+    val exchangeFinished = requestFinished && responseBody.forall(_.isFinished)
+    state == HttpClientConnection.State.Ready && keepsConnection && exchangeFinished && !input.hasBuffered
   }
 
   /**
@@ -99,9 +103,11 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
       throw new EOFException("Connection ended before the response")
     }
     state = HttpClientConnection.State.Broken
-    val head   = readFinalHead()
-    val length = BodyLength.ofResponse(method, head, limits)
-    val body   = BodyReader(input, length, limits)
+    val head       = readFinalHead(HttpClientConnection.MaxInterimResponses)
+    val length     = BodyLength.ofResponse(method, head, limits)
+    val tunnel     = BodyLength.startsTunnel(method, head.status)
+    val bodyLimits = if (tunnel) limits.copy(maxBody = None) else limits
+    val body       = BodyReader(input, length, bodyLimits)
     responseBody = Some(body)
     keepsConnection &&= length != BodyLength.UntilEnd && Framing.keepsConnection(head, head.version)
     state = HttpClientConnection.State.Ready
@@ -123,9 +129,15 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
   }
 
   @tailrec
-  private def readFinalHead(): ResponseHead = {
+  private def readFinalHead(remainingInterim: Int): ResponseHead = {
     val head = HeadReader.readResponse(input, limits)
-    if (head.status.isInformational && head.status != StatusCode.SwitchingProtocols) readFinalHead() else head
+    if (!head.status.isInformational || head.status == StatusCode.SwitchingProtocols) {
+      head
+    } else if (remainingInterim == 0) {
+      throw new HttpException(StatusCode.BadRequest, "Too many interim responses")
+    } else {
+      readFinalHead(remainingInterim - 1)
+    }
   }
 }
 
@@ -134,6 +146,9 @@ private object HttpClientConnection {
   enum State {
     case Ready, AwaitingResponse, Broken
   }
+
+  /** Most interim responses before a final one. */
+  private val MaxInterimResponses = 100
 
   /** Methods whose requests carry a `Content-Length` even without a body. */
   private val MethodsWithBody = Set(Method.POST, Method.PUT, Method.PATCH)

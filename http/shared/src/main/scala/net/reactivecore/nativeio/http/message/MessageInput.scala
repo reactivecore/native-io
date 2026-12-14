@@ -13,11 +13,18 @@ private[http] final class MessageInput(source: ByteReader) extends ByteReader {
   private var position = 0
   private var end      = 0
 
+  // The received part of the current line
+  private val line    = new StringBuilder()
+  private var afterCr = false
+
+  /** Whether received bytes wait to be read. */
+  def hasBuffered: Boolean = position < end
+
   /** Waits for the next byte without consuming it; `true` at the end of the stream. */
-  def atEnd(): Boolean = position == end && !fill()
+  def atEnd(): Boolean = !hasBuffered && !fill()
 
   /**
-   * Reads a line that ends with CRLF.
+   * Reads a line that ends with CRLF. After an `InterruptedException`, the next call goes on with the same line.
    *
    * @param limit
    *   most characters of the line
@@ -31,30 +38,30 @@ private[http] final class MessageInput(source: ByteReader) extends ByteReader {
    *   when the stream ends within the line
    */
   def readLine(limit: Int, tooLong: StatusCode): String = {
-    val line     = new StringBuilder()
     var complete = false
     while (!complete) {
       nextChar() match {
-        case '\r' =>
-          if (nextChar() != '\n') {
-            throw new HttpException(StatusCode.BadRequest, "CR without LF")
-          }
-          complete = true
-        case '\n' => throw new HttpException(StatusCode.BadRequest, "LF without CR")
-        case char =>
+        case '\n' if afterCr => complete = true
+        case _ if afterCr    => throw new HttpException(StatusCode.BadRequest, "CR without LF")
+        case '\r'            => afterCr = true
+        case '\n'            => throw new HttpException(StatusCode.BadRequest, "LF without CR")
+        case char            =>
           if (line.length >= limit) {
             throw new HttpException(tooLong, s"Line longer than $limit bytes")
           }
           line.append(char)
       }
     }
-    line.toString
+    val result   = line.toString
+    line.clear()
+    afterCr = false
+    result
   }
 
   override def read(target: Array[Byte], offset: Int, length: Int): Int = {
     if (length == 0) {
       0
-    } else if (position == end) {
+    } else if (!hasBuffered) {
       source.read(target, offset, length)
     } else {
       val count = math.min(length, end - position)

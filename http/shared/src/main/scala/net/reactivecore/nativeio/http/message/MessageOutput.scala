@@ -1,20 +1,23 @@
 package net.reactivecore.nativeio.http.message
 
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 
 import net.reactivecore.nativeio.ByteWriter
 
-/** Collects bytes for `target` until `flush` or until its buffer is full. */
+/** Collects bytes for `target` until `flush` or until its buffer is full. Refuses every write after a failed one. */
 private[http] final class MessageOutput(target: ByteWriter) extends ByteWriter {
   private val buffer = new Array[Byte](MessageOutput.BufferSize)
   private var count  = 0
+  private var broken = false
 
   override def write(source: Array[Byte], offset: Int, length: Int): Unit = {
+    checkIntact()
     if (length > buffer.length - count) {
       flush()
     }
     if (length > buffer.length) {
-      target.write(source, offset, length)
+      send(source, offset, length)
     } else {
       System.arraycopy(source, offset, buffer, count, length)
       count += length
@@ -29,10 +32,22 @@ private[http] final class MessageOutput(target: ByteWriter) extends ByteWriter {
 
   /** Writes the collected bytes to the target. */
   def flush(): Unit = {
-    val length = count
-    count = 0
-    if (length > 0) {
-      target.write(buffer, 0, length)
+    checkIntact()
+    if (count > 0) {
+      send(buffer, 0, count)
+      count = 0
+    }
+  }
+
+  private def send(source: Array[Byte], offset: Int, length: Int): Unit = {
+    broken = true
+    target.write(source, offset, length)
+    broken = false
+  }
+
+  private def checkIntact(): Unit = {
+    if (broken) {
+      throw new IOException("Writing to the connection failed before")
     }
   }
 }

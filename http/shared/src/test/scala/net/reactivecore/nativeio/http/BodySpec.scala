@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets.ISO_8859_1
 
 import sttp.model.{Header, Method, StatusCode}
 
+import net.reactivecore.nativeio.ByteReader
 import net.reactivecore.nativeio.TestConnections.{readAll, writeAll}
 import net.reactivecore.nativeio.http.message.{BodyLength, BodyReader, MessageBodyWriter, MessageInput, MessageOutput}
 
@@ -25,6 +26,37 @@ class BodySpec extends munit.FunSuite {
       assertEquals(readBody(input, BodyLength.Chunked), "hello, big world")
       assertEquals(readBody(input, BodyLength.UntilEnd), "next")
     }
+  }
+
+  test("goes on reading a chunked body after interrupts at every position") {
+    val connection  = new MemoryConnection(chunked.map(_.toString)*)
+    var interrupted = false
+    val source      = new ByteReader {
+      def read(buffer: Array[Byte], offset: Int, length: Int): Int = {
+        interrupted = !interrupted
+        if (interrupted) {
+          throw new InterruptedException()
+        }
+        connection.read(buffer, offset, length)
+      }
+    }
+    val body        = BodyReader(new MessageInput(source), BodyLength.Chunked, HttpLimits())
+    val retrying    = new ByteReader {
+      def read(buffer: Array[Byte], offset: Int, length: Int): Int = {
+        try {
+          body.read(buffer, offset, length)
+        } catch {
+          case _: InterruptedException => read(buffer, offset, length)
+        }
+      }
+    }
+    assertEquals(new String(readAll(retrying)), "hello, big world")
+  }
+
+  test("refuses chunk extensions that are much longer than the body") {
+    val extension = "x" * 1000
+    assertEquals(readBody(s"1;$extension\r\na\r\n" * 10 + "0\r\n\r\n", BodyLength.Chunked), "a" * 10)
+    intercept[HttpException](readBody(s"1;$extension\r\na\r\n" * 20 + "0\r\n\r\n", BodyLength.Chunked))
   }
 
   test("fails when the connection ends within a body") {

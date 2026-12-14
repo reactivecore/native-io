@@ -10,6 +10,8 @@ final class MemoryConnection(pieces: String*) extends Connection {
   private var remaining = pieces.filter(_.nonEmpty).map(_.getBytes(ISO_8859_1)).toList
   private val output    = new ByteArrayOutputStream()
 
+  private var interruptsWrite = false
+
   /** Everything written so far. */
   def written: String = new String(output.toByteArray, ISO_8859_1)
 
@@ -22,7 +24,16 @@ final class MemoryConnection(pieces: String*) extends Connection {
       count
   }
 
-  def write(buffer: Array[Byte], offset: Int, length: Int): Unit = output.write(buffer, offset, length)
+  def write(buffer: Array[Byte], offset: Int, length: Int): Unit = {
+    if (interruptsWrite) {
+      interruptsWrite = false
+      throw new InterruptedException()
+    }
+    output.write(buffer, offset, length)
+  }
+
+  /** Lets the next write fail with an `InterruptedException`. */
+  def interruptNextWrite(): Unit = interruptsWrite = true
 
   def shutdownOutput(): Unit = ()
 

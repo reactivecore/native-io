@@ -1,9 +1,10 @@
 package net.reactivecore.nativeio.http
 
-import java.io.EOFException
+import java.io.{EOFException, IOException}
 
 import sttp.model.{Header, Method, StatusCode}
 
+import net.reactivecore.nativeio.Fork
 import net.reactivecore.nativeio.TestConnections.{readAll, writeAll}
 
 class HttpClientConnectionSpec extends munit.FunSuite {
@@ -12,14 +13,44 @@ class HttpClientConnectionSpec extends munit.FunSuite {
   private val post = RequestHead(Method.POST, "/", host)
 
   test("sends several requests on one connection, with responses in pieces of any size") {
-    val text = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello" +
-      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nworld\r\n0\r\n\r\n" +
-      "HTTP/1.1 204 No Content\r\n\r\n" + "HTTP/1.1 200 OK\r\n\r\nrest"
-    MemoryConnection.cutEverywhere(text) { connection =>
-      val http = new HttpClientConnection(connection)
-      assertEquals((1 to 4).map(_ => exchange(http, get)), Seq("hello", "world", "", "rest"))
-      assert(!http.isReusable)
+    val responses = Seq(
+      "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"                            -> "hello",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nworld\r\n0\r\n\r\n" -> "world",
+      "HTTP/1.1 204 No Content\r\n\r\n"                                              -> "",
+      "HTTP/1.1 200 OK\r\n\r\nrest"                                                  -> "rest"
+    )
+    responses.foreach { case (text, body) =>
+      MemoryConnection.cutEverywhere(text) { connection =>
+        assertEquals(exchange(new HttpClientConnection(connection), get), body)
+      }
     }
+    val http      = client(responses.map(_._1)*)
+    assertEquals(responses.map(_ => exchange(http, get)), responses.map(_._2))
+    assert(!http.isReusable)
+  }
+
+  test("is not reusable when the server sends more than the response") {
+    val http = client("HTTP/1.1 204 No Content\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nevil")
+    exchange(http, get)
+    assert(!http.isReusable)
+    intercept[IllegalStateException](http.writeRequest(get))
+  }
+
+  test("refuses endless interim responses") {
+    val http = client("HTTP/1.1 103 Early Hints\r\n\r\n" * 1000)
+    http.writeRequest(get)
+    intercept[HttpException](http.readResponse())
+  }
+
+  test("does not complete a request after an interrupted write") {
+    val connection = new MemoryConnection("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+    val http       = new HttpClientConnection(connection)
+    val writer     = http.startRequest(post)
+    connection.interruptNextWrite()
+    assert(new Fork(writer.flush()).join().left.exists(_.isInstanceOf[InterruptedException]))
+    intercept[IOException](writer.finish())
+    assert(!http.isReusable)
+    assertEquals(connection.written, "")
   }
 
   test("writes requests") {
@@ -40,7 +71,7 @@ class HttpClientConnectionSpec extends munit.FunSuite {
   }
 
   test("finds no body in the response to HEAD") {
-    val http = client("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nHTTP/1.1 404 \r\nContent-Length: 0\r\n\r\n")
+    val http = client("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", "HTTP/1.1 404 \r\nContent-Length: 0\r\n\r\n")
     assertEquals(exchange(http, get.copy(method = Method.HEAD)), "")
     http.writeRequest(get)
     assertEquals(http.readResponse().head.status, StatusCode.NotFound)
@@ -53,10 +84,11 @@ class HttpClientConnectionSpec extends munit.FunSuite {
     assertEquals(exchange(http, get), "ok")
   }
 
-  test("hands over the connection after 101") {
-    val http     = client("HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n\r\nother")
+  test("hands over the connection after 101, without a limit for the body") {
+    val connection = new MemoryConnection("HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n\r\nother")
+    val http       = new HttpClientConnection(connection, HttpLimits(maxBody = Some(1)))
     http.writeRequest(get)
-    val response = http.readResponse()
+    val response   = http.readResponse()
     assertEquals(response.head.status, StatusCode.SwitchingProtocols)
     assertEquals(new String(readAll(response.body)), "other")
     assert(!http.isReusable)
@@ -118,7 +150,9 @@ class HttpClientConnectionSpec extends munit.FunSuite {
     assertEquals(text, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
   }
 
-  private def client(received: String): HttpClientConnection = new HttpClientConnection(new MemoryConnection(received))
+  private def client(responses: String*): HttpClientConnection = {
+    new HttpClientConnection(new MemoryConnection(responses*))
+  }
 
   /** Sends a request and returns the body of the response. */
   private def exchange(http: HttpClientConnection, head: RequestHead): String = {
