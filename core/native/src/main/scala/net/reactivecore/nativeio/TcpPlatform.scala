@@ -45,7 +45,9 @@ private[nativeio] object TcpPlatform {
     val descriptor = new Descriptor(Sockets.open(family), poller)
     try {
       Sockets.configure(descriptor.fd, options)
-      descriptor.use(fd => establish(fd, address))
+      descriptor.use { fd =>
+        establish(fd, address)
+      }
       new NativeTcpConnection(descriptor, address)
     } catch {
       case e: Throwable =>
@@ -57,7 +59,10 @@ private[nativeio] object TcpPlatform {
   private def establish(fd: Int, address: InetSocketAddress): Unit = {
     val target = new AddressBuffer()
     target.store(address)
-    if (target.send((pointer, length) => connectSocket(fd, pointer, length)) < 0) {
+    val result = target.runWithAddress { (pointer, length) =>
+      connectSocket(fd, pointer, length)
+    }
+    if (result < 0) {
       val code = Errno.current
       if (code != EINPROGRESS && code != EINTR) {
         throw Errno.connectException(s"connect $address", code)
@@ -70,11 +75,14 @@ private[nativeio] object TcpPlatform {
 
   /** Returns whether a pending connection is established, false while it is pending; throws when it failed. */
   private def connected(fd: Int, address: InetSocketAddress): Boolean = {
-    val error = Sockets.intOption(fd, level = SOL_SOCKET, name = SO_ERROR)
+    val error  = Sockets.getOption(fd, level = SOL_SOCKET, name = SO_ERROR)
     if (error != 0) {
       throw Errno.connectException(s"connect $address", error)
     }
-    if (new AddressBuffer().receive((pointer, length) => getpeername(fd, pointer, length)) == 0) {
+    val result = new AddressBuffer().runWithBuffer { (pointer, length) =>
+      getpeername(fd, pointer, length)
+    }
+    if (result == 0) {
       true
     } else {
       val code = Errno.current

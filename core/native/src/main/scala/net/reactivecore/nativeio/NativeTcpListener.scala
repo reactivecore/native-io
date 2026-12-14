@@ -22,7 +22,10 @@ private[nativeio] final class NativeTcpListener(descriptor: Descriptor, options:
     val remote     = new AddressBuffer()
     val accepted   = descriptor
       .retrying(Interest.Read, "accept", code => code == EINTR || code == ECONNABORTED) { fd =>
-        remote.receive((address, length) => socket.accept(fd, address, length)).toLong
+        val result = remote.runWithBuffer { (address, length) =>
+          socket.accept(fd, address, length)
+        }
+        result.toLong
       }
       .toInt
     val connection =

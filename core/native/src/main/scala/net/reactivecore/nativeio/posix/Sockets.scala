@@ -61,13 +61,15 @@ private[nativeio] object Sockets {
     options.receiveBufferSize.foreach(size => setOption(fd, level = SOL_SOCKET, name = SO_RCVBUF, value = size))
   }
 
+  /** Sets an integer socket option. */
   def setOption(fd: Int, level: Int, name: Int, value: Int): Unit = {
     val pointer = stackalloc[CInt]()
     !pointer = value
     Errno.check(setsockopt(fd, level, name, pointer, sizeof[CInt].toUInt), "setsockopt")
   }
 
-  def intOption(fd: Int, level: Int, name: Int): Int = {
+  /** Returns the current value of an integer socket option, such as the pending error in `SO_ERROR`. */
+  def getOption(fd: Int, level: Int, name: Int): Int = {
     val pointer = stackalloc[CInt]()
     val length  = stackalloc[socklen_t]()
     !length = sizeof[CInt].toUInt
@@ -77,7 +79,10 @@ private[nativeio] object Sockets {
 
   def localAddress(fd: Int): InetSocketAddress = {
     val buffer = new AddressBuffer()
-    Errno.check(buffer.receive((address, length) => getsockname(fd, address, length)), "getsockname")
+    val result = buffer.runWithBuffer { (address, length) =>
+      getsockname(fd, address, length)
+    }
+    Errno.check(result, "getsockname")
     buffer.decode()
   }
 

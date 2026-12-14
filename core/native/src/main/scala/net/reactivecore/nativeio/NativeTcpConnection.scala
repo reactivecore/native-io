@@ -40,7 +40,11 @@ private[nativeio] final class NativeTcpConnection(descriptor: Descriptor, val re
     }
   }
 
-  def shutdownOutput(): Unit = descriptor.use(fd => Errno.check(shutdown(fd, SHUT_WR), "shutdown"))
+  def shutdownOutput(): Unit = {
+    descriptor.use { fd =>
+      Errno.check(shutdown(fd, SHUT_WR), "shutdown")
+    }
+  }
 
   def close(): Unit = descriptor.close()
 }

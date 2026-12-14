@@ -13,23 +13,26 @@ private[nativeio] final class AddressBuffer {
   private val storage = new Array[Byte](sizeof[sockaddr_storage].toInt)
   private val length  = new Array[Int](1)
 
-  /** Calls `query` with the buffer and its capacity, as `accept`, `getsockname` and `getpeername` take them. */
-  def receive(query: (Ptr[sockaddr], Ptr[socklen_t]) => CInt): CInt = {
+  /**
+   * Runs `call` with the buffer and its capacity; `call` writes an address into it, as `accept`, `getsockname` and
+   * `getpeername` do.
+   */
+  def runWithBuffer(call: (Ptr[sockaddr], Ptr[socklen_t]) => CInt): CInt = {
     length(0) = storage.length
-    query(pointer, length.at(0).asInstanceOf[Ptr[socklen_t]])
+    call(pointer, length.at(0).asInstanceOf[Ptr[socklen_t]])
   }
 
-  /** Decodes the received address. */
+  /** Decodes the address in the buffer. */
   def decode(): InetSocketAddress = SocketAddresses.decode(pointer.asInstanceOf[Ptr[sockaddr_storage]])
 
-  /** Stores `address` for `send`. */
+  /** Stores `address` for `runWithAddress`. */
   def store(address: InetSocketAddress): Unit = {
     java.util.Arrays.fill(storage, 0.toByte)
     length(0) = SocketAddresses.encode(address, pointer.asInstanceOf[Ptr[sockaddr_storage]])
   }
 
-  /** Calls `call` with the stored address and its length, as `connect` and `bind` take them. */
-  def send(call: (Ptr[sockaddr], socklen_t) => CInt): CInt = call(pointer, length(0).toUInt)
+  /** Runs `call` with the stored address and its length; `call` reads the address, as `connect` and `bind` do. */
+  def runWithAddress(call: (Ptr[sockaddr], socklen_t) => CInt): CInt = call(pointer, length(0).toUInt)
 
   private def pointer: Ptr[sockaddr] = storage.at(0).asInstanceOf[Ptr[sockaddr]]
 }
