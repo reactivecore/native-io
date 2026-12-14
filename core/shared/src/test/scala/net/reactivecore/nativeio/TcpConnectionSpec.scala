@@ -7,6 +7,21 @@ import net.reactivecore.nativeio.TestConnections._
 
 class TcpConnectionSpec extends munit.FunSuite {
 
+  test("transfers large data in both directions at once") {
+    val payload = Array.tabulate[Byte](4 * 1024 * 1024)(i => (i * 31 >> 8).toByte)
+    (0 until 5).foreach { _ =>
+      withListener() { listener =>
+        Using.Manager { use =>
+          val ends    = Seq(use(connect(listener)), use(listener.accept()))
+          val writers = ends.map(end => new Fork(writeAll(end, payload)))
+          val readers = ends.map(end => new Fork(readExactly(end, payload.length)))
+          writers.foreach(_.join().toTry.get)
+          readers.foreach(reader => assert(reader.join().toTry.get.sameElements(payload)))
+        }.get
+      }
+    }
+  }
+
   test("a refused connection throws ConnectException") {
     val port = withListener()(_.localAddress.getPort)
     intercept[ConnectException](TcpConnection.connect("127.0.0.1", port))

@@ -34,7 +34,7 @@ class TcpListenerSpec extends munit.FunSuite {
   }
 
   test("serves many connections at once") {
-    val count = 200
+    val count = ListenOptions.DefaultBacklog - 1
     withListener() { listener =>
       new Fork({
         while (true) {
