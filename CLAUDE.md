@@ -70,6 +70,7 @@ client takes one argument: chain commands as `sbt "clean; test"`.
 - When a function has several parameters of the same type (especially booleans and strings),
   use named arguments at call sites.
 - Weigh a wildcard import once more than four elements come from the same package.
+- A closure passed to a stateful call (`descriptor.use`) gets its own `{ … }` block.
 
 ### Comments
 
