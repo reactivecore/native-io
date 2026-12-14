@@ -106,10 +106,15 @@ private final class ChunkedBodyReader(input: MessageInput, limits: HttpLimits) e
     val line              = input.readLine(ChunkedBodyReader.MaxSizeLine, StatusCode.BadRequest)
     val (size, extension) = line.span(Syntax.isHexDigit)
     val valid             = size.nonEmpty && size.length <= ChunkedBodyReader.MaxSizeDigits
-    if (!valid || !(extension.isEmpty || extension.startsWith(";")) || !Syntax.isFieldValue(extension)) {
+    if (!valid || !isExtension(extension)) {
       throw new HttpException(StatusCode.BadRequest, "Malformed chunk size")
     }
     java.lang.Long.parseLong(size, 16)
+  }
+
+  /** Whether `text` is empty or starts with `;` and a name. */
+  private def isExtension(text: String): Boolean = {
+    text.isEmpty || (text.startsWith(";") && Syntax.isToken(text.slice(1, 2)) && Syntax.isFieldValue(text))
   }
 }
 
