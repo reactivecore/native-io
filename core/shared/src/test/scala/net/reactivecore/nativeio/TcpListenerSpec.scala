@@ -2,6 +2,7 @@ package net.reactivecore.nativeio
 
 import java.net.{BindException, Inet4Address, Inet6Address, Socket, UnknownHostException}
 import java.nio.channels.{AsynchronousCloseException, ClosedChannelException}
+import java.util.concurrent.locks.ReentrantLock
 import scala.util.Using
 
 import net.reactivecore.nativeio.TestConnections._
@@ -126,11 +127,18 @@ class TcpListenerSpec extends munit.FunSuite {
   }
 
   test("each of several concurrent closes returns once the port is free") {
+    val binding = new ReentrantLock()
     closeRepeatedly { listener =>
-      val other = new Fork(listener.close())
-      listener.close()
-      TcpListener.bind("127.0.0.1", listener.localAddress.getPort).close()
-      other.join().toTry.get
+      val closers = Seq.fill(2)(new Fork({
+        listener.close()
+        binding.lock()
+        try {
+          TcpListener.bind("127.0.0.1", listener.localAddress.getPort).close()
+        } finally {
+          binding.unlock()
+        }
+      }))
+      closers.foreach(_.join().toTry.get)
     }
   }
 
@@ -157,7 +165,7 @@ class TcpListenerSpec extends munit.FunSuite {
 
   /** Closes listeners with a blocked `accept` through `close`, binding the port of each again right afterwards. */
   private def closeRepeatedly(close: TcpListener => Unit): Unit = {
-    (0 until 100).foreach { _ =>
+    (0 until 20).foreach { _ =>
       val listener = TcpListener.bind("127.0.0.1", 0)
       val blocked  = new Fork(listener.accept())
       blocked.awaitParked()

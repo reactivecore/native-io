@@ -70,6 +70,13 @@ private[nativeio] final class Descriptor(val fd: Int, poller: Poller[Int]) {
     }
   }
 
+  /** Closes the descriptor and waits for its release, without regard to interrupts; they stay set. */
+  def closeAndAwaitRelease(): Unit = {
+    close()
+    freed.acquireUninterruptibly()
+    freed.release()
+  }
+
   /** Closes the descriptor; operations waiting on it get an `AsynchronousCloseException`. */
   def close(): Unit = {
     if (closed.compareAndSet(false, true)) {
@@ -78,13 +85,6 @@ private[nativeio] final class Descriptor(val fd: Int, poller: Poller[Int]) {
         release()
       }
     }
-  }
-
-  /** Closes the descriptor and waits for its release, without regard to interrupts; they stay set. */
-  def closeAndAwaitRelease(): Unit = {
-    close()
-    freed.acquireUninterruptibly()
-    freed.release()
   }
 
   private def release(): Unit = {

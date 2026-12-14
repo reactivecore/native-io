@@ -25,7 +25,8 @@ trait TcpListener extends AutoCloseable {
   /**
    * Closes the listener; a thread blocked in `accept` gets an `AsynchronousCloseException`.
    *
-   * Its port can be bound again once this returns. Waits for that without regard to interrupts, which stay set.
+   * The listener no longer holds its port once this returns. Waits for that without regard to interrupts, which stay
+   * set. Without `reuseAddress` in [[ListenOptions]], accepted connections may still keep the port from being bound.
    */
   def close(): Unit
 }

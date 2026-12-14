@@ -35,15 +35,12 @@ private[nativeio] final class SelectorBackend extends PollBackend[SelectableChan
   }
 
   def poll(ready: (SelectableChannel, Boolean, Boolean) => Unit): Unit = {
-    val waiting = takeReleases()
-    if (waiting.isEmpty) {
+    val waiting = releases.size()
+    if (waiting == 0) {
       selector.select(key => selected += key)
     } else {
-      try {
-        selector.selectNow(key => selected += key)
-      } finally {
-        waiting.foreach(_.release())
-      }
+      selector.selectNow(key => selected += key)
+      (0 until waiting).foreach(_ => releases.poll().release())
     }
     selected.foreach { key =>
       try {
@@ -74,12 +71,8 @@ private[nativeio] final class SelectorBackend extends PollBackend[SelectableChan
     try {
       selector.close()
     } finally {
-      takeReleases().foreach(_.release())
+      releases.forEach(_.release())
     }
-  }
-
-  private def takeReleases(): List[Semaphore] = {
-    Iterator.continually(releases.poll()).takeWhile(_ != null).toList
   }
 
   /** Returns the interest for writability: `OP_CONNECT` while a connection is pending, else `OP_WRITE`. */
