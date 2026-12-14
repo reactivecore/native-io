@@ -8,22 +8,28 @@ import net.reactivecore.nativeio.http.message._
 /**
  * The server side of an HTTP/1.1 connection: reads requests and writes one response to each, in turn.
  *
- * Not thread-safe. The caller closes `connection`, also after an exception. Switching to another protocol is not
- * supported: responses with a status of 1xx, or of 2xx to `CONNECT`, are refused as invalid.
+ * Not thread-safe. Has to be closed, also after an exception. Switching to another protocol is not supported: responses
+ * with a status of 1xx, or of 2xx to `CONNECT`, are refused as invalid.
  *
  * @param connection
  *   the connection to the client
  * @param limits
  *   limits for received requests
  */
-final class HttpServerConnection(connection: Connection, limits: HttpLimits = HttpLimits()) {
+final class HttpServerConnection(connection: Connection, limits: HttpLimits = HttpLimits()) extends AutoCloseable {
   private val input  = new MessageInput(connection)
   private val output = new MessageOutput(connection)
 
-  private var state                     = HttpServerConnection.State.AwaitingRequest
-  private var keepsConnection           = true
-  private var method                    = Method.GET
-  private var version                   = HttpVersion.Http11
+  private var state = HttpServerConnection.State.AwaitingRequest
+
+  // Whether another request may follow the current one; false until that one is accepted
+  private var keepsConnection = true
+
+  // Method and version of the current request; GET and HTTP/1.0 while its request line is unknown
+  private var method  = Method.GET
+  private var version = HttpVersion.Http10
+
+  // Body of the current request, or of the last one until the next arrives
   private var body: Option[RequestBody] = None
 
   /** Whether the connection may serve another request once the current response is finished. */
@@ -99,6 +105,9 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
     val undeclared = if (chunks) BodyLength.Chunked else BodyLength.UntilEnd
     start(head, Framing.declaredLength(head).fold(undeclared)(BodyLength.Fixed(_)))
   }
+
+  /** Closes the underlying connection. */
+  def close(): Unit = connection.close()
 
   private def receive(requestLine: RequestHead): Request = {
     method = requestLine.method

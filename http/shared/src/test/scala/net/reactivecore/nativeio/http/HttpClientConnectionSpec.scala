@@ -1,6 +1,7 @@
 package net.reactivecore.nativeio.http
 
 import java.io.{EOFException, IOException}
+import scala.util.Using
 
 import sttp.model.{Header, Method, StatusCode}
 
@@ -51,6 +52,12 @@ class HttpClientConnectionSpec extends munit.FunSuite {
     intercept[IOException](writer.finish())
     assert(!http.isReusable)
     assertEquals(connection.written, "")
+  }
+
+  test("closes the underlying connection") {
+    val connection = new MemoryConnection()
+    Using.resource(new HttpClientConnection(connection))(_ => assert(!connection.isClosed))
+    assert(connection.isClosed)
   }
 
   test("writes requests") {

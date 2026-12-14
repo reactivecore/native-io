@@ -12,21 +12,28 @@ import net.reactivecore.nativeio.http.message._
 /**
  * The client side of an HTTP/1.1 connection: writes requests and reads the response to each, in turn.
  *
- * Not thread-safe. The caller closes `connection`, also after an exception.
+ * Not thread-safe. Has to be closed, also after an exception.
  *
  * @param connection
  *   the connection to the server
  * @param limits
  *   limits for received responses
  */
-final class HttpClientConnection(connection: Connection, limits: HttpLimits = HttpLimits()) {
+final class HttpClientConnection(connection: Connection, limits: HttpLimits = HttpLimits()) extends AutoCloseable {
   private val input  = new MessageInput(connection)
   private val output = new MessageOutput(connection)
 
-  private var state                            = HttpClientConnection.State.Ready
-  private var method                           = Method.GET
-  private var keepsConnection                  = true
-  private var requestFinished                  = true
+  private var state = HttpClientConnection.State.Ready
+
+  // Method of the last request, which decides whether its response has a body
+  private var method = Method.GET
+
+  // Whether neither side has announced to close the connection after the current exchange
+  private var keepsConnection = true
+
+  // Whether the last request is sent completely; its response may arrive before
+  private var requestFinished = true
+
   private var responseBody: Option[BodyReader] = None
 
   /**
@@ -113,6 +120,9 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
     state = HttpClientConnection.State.Ready
     new Response(head, body)
   }
+
+  /** Closes the underlying connection. */
+  def close(): Unit = connection.close()
 
   private def start(head: RequestHead, length: BodyLength, addsHeader: Boolean): BodyWriter = {
     if (!isReusable) {

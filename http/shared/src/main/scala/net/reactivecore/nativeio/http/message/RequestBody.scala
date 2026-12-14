@@ -14,9 +14,13 @@ import net.reactivecore.nativeio.ByteReader
  */
 private[http] final class RequestBody(body: BodyReader, expectsContinue: Boolean, sendContinue: () => Unit)
     extends ByteReader {
-  private var waiting   = expectsContinue && !body.isFinished
+  // Whether the client still waits for `100 Continue`
+  private var waiting = expectsContinue && !body.isFinished
+
+  // Whether the response was started while the client was waiting; the body is never sent then
   private var abandoned = false
-  private var failed    = false
+
+  private var failed = false
 
   def read(buffer: Array[Byte], offset: Int, length: Int): Int = {
     if (abandoned) {

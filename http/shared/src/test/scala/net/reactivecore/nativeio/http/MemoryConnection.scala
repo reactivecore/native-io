@@ -11,6 +11,7 @@ final class MemoryConnection(pieces: String*) extends Connection {
   private val output    = new ByteArrayOutputStream()
 
   private var interruptsWrite = false
+  private var closed          = false
 
   /** Everything written so far. */
   def written: String = new String(output.toByteArray, ISO_8859_1)
@@ -37,7 +38,9 @@ final class MemoryConnection(pieces: String*) extends Connection {
 
   def shutdownOutput(): Unit = ()
 
-  def close(): Unit = ()
+  def close(): Unit = closed = true
+
+  def isClosed: Boolean = closed
 }
 
 object MemoryConnection {

@@ -9,6 +9,7 @@ import net.reactivecore.nativeio.http.HttpException
 
 /** Reads lines and bytes from `source`, keeping what it received beyond them. */
 private[http] final class MessageInput(source: ByteReader) extends ByteReader {
+  // The bytes from `position` until `end` are received, but not read
   private val buffer   = new Array[Byte](MessageInput.BufferSize)
   private var position = 0
   private var end      = 0

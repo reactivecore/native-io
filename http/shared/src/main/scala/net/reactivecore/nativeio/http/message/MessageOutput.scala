@@ -9,6 +9,8 @@ import net.reactivecore.nativeio.ByteWriter
 private[http] final class MessageOutput(target: ByteWriter) extends ByteWriter {
   private val buffer = new Array[Byte](MessageOutput.BufferSize)
   private var count  = 0
+
+  // Whether a write to the target is running or has failed
   private var broken = false
 
   override def write(source: Array[Byte], offset: Int, length: Int): Unit = {

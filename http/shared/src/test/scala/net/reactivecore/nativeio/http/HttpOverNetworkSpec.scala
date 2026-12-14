@@ -14,16 +14,14 @@ class HttpOverNetworkSpec extends munit.FunSuite {
   test("echoes bodies over TCP, several on one connection") {
     val payload = Array.tabulate[Byte](1024 * 1024)(i => (i * 31 >> 8).toByte)
     withListener() { listener =>
-      val server = new Fork(Using.resource(listener.accept()) { connection =>
-        val http = new HttpServerConnection(connection)
+      val server = new Fork(Using.resource(new HttpServerConnection(listener.accept())) { http =>
         Iterator.continually(http.readRequest()).takeWhile(_.isDefined).flatten.foreach { request =>
           val writer = http.startResponse(ResponseHead(StatusCode.Ok))
           writeAll(writer, readAll(request.body))
           writer.finish()
         }
       })
-      val client = new Fork(Using.resource(connect(listener)) { connection =>
-        val http = new HttpClientConnection(connection)
+      val client = new Fork(Using.resource(new HttpClientConnection(connect(listener))) { http =>
         (1 to 3).foreach { _ =>
           val writer = http.startRequest(post)
           payload.grouped(100000).foreach(writeAll(writer, _))
