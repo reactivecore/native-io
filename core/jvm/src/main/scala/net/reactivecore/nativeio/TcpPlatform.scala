@@ -13,7 +13,9 @@ import net.reactivecore.nativeio.poll.{Interest, Poller, SelectorBackend}
 
 private[nativeio] object TcpPlatform {
 
-  lazy val poller: Poller[SelectableChannel] = new Poller(new SelectorBackend(), "nativeio-poller")
+  private lazy val backend = new SelectorBackend()
+
+  lazy val poller: Poller[SelectableChannel] = new Poller(backend, "nativeio-poller")
 
   def bind(host: String, port: Int, options: ListenOptions): TcpListener = {
     val channel = ServerSocketChannel.open()
@@ -67,6 +69,12 @@ private[nativeio] object TcpPlatform {
     channel.setOption(StandardSocketOptions.TCP_NODELAY, Boolean.box(options.tcpNoDelay))
     options.sendBufferSize.foreach(size => channel.setOption(StandardSocketOptions.SO_SNDBUF, Int.box(size)))
     options.receiveBufferSize.foreach(size => channel.setOption(StandardSocketOptions.SO_RCVBUF, Int.box(size)))
+  }
+
+  /** Closes `channel` like `close` and waits for the release of its socket, without regard to interrupts. */
+  def closeAndAwaitRelease(channel: SelectableChannel): Unit = {
+    close(channel)
+    backend.awaitRelease()
   }
 
   /** Closes `channel`, waking its blocked operations. */

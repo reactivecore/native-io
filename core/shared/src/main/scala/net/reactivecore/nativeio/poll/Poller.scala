@@ -101,6 +101,7 @@ private[nativeio] final class Poller[H](backend: PollBackend[H], name: String) {
             slots.clear()
           }
         }
+        backend.failed()
     }
   }
 

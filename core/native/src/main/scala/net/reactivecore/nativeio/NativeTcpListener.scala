@@ -44,5 +44,5 @@ private[nativeio] final class NativeTcpListener(descriptor: Descriptor, options:
     }
   }
 
-  def close(): Unit = descriptor.close()
+  def close(): Unit = descriptor.closeAndAwaitRelease()
 }

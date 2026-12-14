@@ -2,6 +2,7 @@ package net.reactivecore.nativeio
 
 import java.net.{BindException, Inet4Address, Inet6Address, Socket, UnknownHostException}
 import java.nio.channels.{AsynchronousCloseException, ClosedChannelException}
+import java.util.concurrent.locks.ReentrantLock
 import scala.util.Using
 
 import net.reactivecore.nativeio.TestConnections._
@@ -111,12 +112,34 @@ class TcpListenerSpec extends munit.FunSuite {
   }
 
   test("close wakes a blocked accept and frees the port") {
-    val listener = TcpListener.bind("127.0.0.1", 0)
-    val blocked  = new Fork(listener.accept())
-    blocked.awaitParked()
-    listener.close()
-    assert(blocked.join().left.exists(_.isInstanceOf[AsynchronousCloseException]))
-    TcpListener.bind("127.0.0.1", listener.localAddress.getPort).close()
+    closeRepeatedly(_.close())
+  }
+
+  test("close frees the port on an interrupted thread, which stays interrupted") {
+    closeRepeatedly { listener =>
+      val closing = new Fork({
+        Thread.currentThread().interrupt()
+        listener.close()
+        Thread.interrupted()
+      })
+      assertEquals(closing.join(), Right(true))
+    }
+  }
+
+  test("each of several concurrent closes returns once the port is free") {
+    val binding = new ReentrantLock()
+    closeRepeatedly { listener =>
+      val closers = Seq.fill(2)(new Fork({
+        listener.close()
+        binding.lock()
+        try {
+          TcpListener.bind("127.0.0.1", listener.localAddress.getPort).close()
+        } finally {
+          binding.unlock()
+        }
+      }))
+      closers.foreach(_.join().toTry.get)
+    }
   }
 
   test("a dual-stack listener accepts IPv4 and IPv6 clients with their address family") {
@@ -138,6 +161,18 @@ class TcpListenerSpec extends munit.FunSuite {
 
   test("binding an unknown host throws UnknownHostException") {
     intercept[UnknownHostException](TcpListener.bind("no-such-host.invalid", 0))
+  }
+
+  /** Closes listeners with a blocked `accept` through `close`, binding the port of each again right afterwards. */
+  private def closeRepeatedly(close: TcpListener => Unit): Unit = {
+    (0 until 20).foreach { _ =>
+      val listener = TcpListener.bind("127.0.0.1", 0)
+      val blocked  = new Fork(listener.accept())
+      blocked.awaitParked()
+      close(listener)
+      TcpListener.bind("127.0.0.1", listener.localAddress.getPort).close()
+      assert(blocked.join().left.exists(_.isInstanceOf[AsynchronousCloseException]))
+    }
   }
 
   /** Runs `body` with a connected client and its accepted connection. */

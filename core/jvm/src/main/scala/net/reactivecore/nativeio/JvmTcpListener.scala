@@ -37,5 +37,5 @@ private[nativeio] final class JvmTcpListener(channel: ServerSocketChannel, optio
     }
   }
 
-  def close(): Unit = TcpPlatform.close(channel)
+  def close(): Unit = TcpPlatform.closeAndAwaitRelease(channel)
 }

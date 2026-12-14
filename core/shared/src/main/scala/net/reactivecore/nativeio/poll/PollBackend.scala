@@ -16,4 +16,7 @@ private[nativeio] trait PollBackend[H] {
 
   /** Lets go of `handle`, which is closed or about to be. */
   def released(handle: H): Unit = ()
+
+  /** Ends the backend after `poll` threw; neither `arm` nor `poll` is called afterwards. */
+  def failed(): Unit = ()
 }

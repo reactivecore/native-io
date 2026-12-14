@@ -8,6 +8,7 @@ import java.nio.channels.{
   Selector,
   SocketChannel
 }
+import java.util.concurrent.{ConcurrentLinkedQueue, Semaphore}
 import scala.collection.mutable.ArrayBuffer
 
 /** Notifies readiness of channels through a `java.nio` selector. */
@@ -16,6 +17,9 @@ private[nativeio] final class SelectorBackend extends PollBackend[SelectableChan
 
   private val selector = Selector.open()
   private val selected = ArrayBuffer.empty[SelectionKey]
+
+  // Each gets a permit after a selection that began after it was added
+  private val releases = new ConcurrentLinkedQueue[Semaphore]()
 
   def arm(handle: SelectableChannel, read: Boolean, write: Boolean): Unit = {
     val ops = (if (read) handle.validOps() & ReadOps else 0) | (if (write) writeOps(handle) else 0)
@@ -31,7 +35,13 @@ private[nativeio] final class SelectorBackend extends PollBackend[SelectableChan
   }
 
   def poll(ready: (SelectableChannel, Boolean, Boolean) => Unit): Unit = {
-    selector.select(key => selected += key)
+    val waiting = releases.size()
+    if (waiting == 0) {
+      selector.select(key => selected += key)
+    } else {
+      selector.selectNow(key => selected += key)
+      (0 until waiting).foreach(_ => releases.poll().release())
+    }
     selected.foreach { key =>
       try {
         val ops = key.readyOps()
@@ -46,6 +56,24 @@ private[nativeio] final class SelectorBackend extends PollBackend[SelectableChan
 
   /** Wakes the selector, which then releases the sockets of closed channels. */
   override def released(handle: SelectableChannel): Unit = selector.wakeup()
+
+  /** Waits until the sockets of all channels closed before are released; keeps interrupts set. */
+  def awaitRelease(): Unit = {
+    val release = new Semaphore(0)
+    releases.add(release)
+    selector.wakeup()
+    if (selector.isOpen) {
+      release.acquireUninterruptibly()
+    }
+  }
+
+  override def failed(): Unit = {
+    try {
+      selector.close()
+    } finally {
+      releases.forEach(_.release())
+    }
+  }
 
   /** Returns the interest for writability: `OP_CONNECT` while a connection is pending, else `OP_WRITE`. */
   private def writeOps(handle: SelectableChannel): Int = handle match {

@@ -1,6 +1,7 @@
 package net.reactivecore.nativeio.posix
 
 import java.nio.channels.ClosedChannelException
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import scala.scalanative.posix.errno.EINTR
@@ -13,6 +14,9 @@ private[nativeio] final class Descriptor(val fd: Int, poller: Poller[Int]) {
   private val users    = new AtomicInteger(0)
   private val closed   = new AtomicBoolean(false)
   private val released = new AtomicBoolean(false)
+
+  // Has a permit once the operating system released the descriptor
+  private val freed = new Semaphore(0)
 
   /**
    * Runs a system call until it succeeds, parking while it would block.
@@ -66,6 +70,13 @@ private[nativeio] final class Descriptor(val fd: Int, poller: Poller[Int]) {
     }
   }
 
+  /** Closes the descriptor and waits for its release, without regard to interrupts; they stay set. */
+  def closeAndAwaitRelease(): Unit = {
+    close()
+    freed.acquireUninterruptibly()
+    freed.release()
+  }
+
   /** Closes the descriptor; operations waiting on it get an `AsynchronousCloseException`. */
   def close(): Unit = {
     if (closed.compareAndSet(false, true)) {
@@ -78,8 +89,12 @@ private[nativeio] final class Descriptor(val fd: Int, poller: Poller[Int]) {
 
   private def release(): Unit = {
     if (released.compareAndSet(false, true)) {
-      poller.closed(fd)
-      unistd.close(fd)
+      try {
+        poller.closed(fd)
+        unistd.close(fd)
+      } finally {
+        freed.release()
+      }
     }
   }
 }
