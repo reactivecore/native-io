@@ -1,0 +1,41 @@
+package net.reactivecore.nativeio.http
+
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets.ISO_8859_1
+
+import net.reactivecore.nativeio.Connection
+
+/** Delivers one of `pieces` per read, then the end of the stream, and records what is written. */
+final class MemoryConnection(pieces: String*) extends Connection {
+  private var remaining = pieces.filter(_.nonEmpty).map(_.getBytes(ISO_8859_1)).toList
+  private val output    = new ByteArrayOutputStream()
+
+  /** Everything written so far. */
+  def written: String = new String(output.toByteArray, ISO_8859_1)
+
+  def read(buffer: Array[Byte], offset: Int, length: Int): Int = remaining match {
+    case Nil           => -1
+    case piece :: rest =>
+      val count = math.min(length, piece.length)
+      System.arraycopy(piece, 0, buffer, offset, count)
+      remaining = if (count == piece.length) rest else piece.drop(count) :: rest
+      count
+  }
+
+  def write(buffer: Array[Byte], offset: Int, length: Int): Unit = output.write(buffer, offset, length)
+
+  def shutdownOutput(): Unit = ()
+
+  def close(): Unit = ()
+}
+
+object MemoryConnection {
+
+  /** Runs `body` with `text` delivered byte by byte and cut in two at every position. */
+  def cutEverywhere(text: String)(body: MemoryConnection => Unit): Unit = {
+    body(new MemoryConnection(text.map(_.toString)*))
+    (0 to text.length).foreach { position =>
+      body(new MemoryConnection(text.take(position), text.drop(position)))
+    }
+  }
+}
