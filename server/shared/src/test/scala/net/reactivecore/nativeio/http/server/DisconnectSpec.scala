@@ -1,6 +1,7 @@
 package net.reactivecore.nativeio.http.server
 
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import scala.util.Using
 
 import ox.never
@@ -56,7 +57,29 @@ class DisconnectSpec extends munit.FunSuite {
     }
   }
 
-  /** Milliseconds for the second of two pipelined requests to arrive. */
+  test("does not interrupt a handler that goes on after its response when the client then disconnects") {
+    val events               = new RecordedEvents()
+    val release              = new CountDownLatch(1)
+    val completed            = new AtomicBoolean(false)
+    val handler: HttpHandler = (_, response) => {
+      response.write(ResponseHead(StatusCode.Ok))
+      release.await()
+      completed.set(true)
+    }
+    withServer(options(events))(handler) { server =>
+      Using.resource(connect(server)) { client =>
+        writeAll(client, "GET / HTTP/1.1\r\nHost: x\r\n\r\n".getBytes)
+        val response = "HTTP/1.1 200 \r\nContent-Length: 0\r\n\r\n"
+        assertEquals(new String(readExactly(client, response.length)), response)
+      }
+      Thread.sleep(PipelineSettleMillis)
+      release.countDown()
+    }
+    assert(completed.get)
+    assertEquals(events.lines, Seq("handled GET / 200"))
+  }
+
+  /** Milliseconds for the second of two pipelined requests, or the end of a connection, to arrive. */
   private val PipelineSettleMillis = 100L
 }
 

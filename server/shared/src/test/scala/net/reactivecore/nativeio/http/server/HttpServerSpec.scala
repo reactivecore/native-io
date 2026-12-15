@@ -1,6 +1,7 @@
 package net.reactivecore.nativeio.http.server
 
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.{CompletableFuture, CountDownLatch}
 import scala.util.{Try, Using}
@@ -109,6 +110,55 @@ class HttpServerSpec extends munit.FunSuite {
         intercept[IOException](exchange(http, "/"))
       }
     }
+  }
+
+  test("answers fatal errors and timeouts of a handler's own with 500, without ending the server") {
+    val events               = new RecordedEvents()
+    val handler: HttpHandler = (request, response) => {
+      request.head.target match {
+        case "/fatal"   => throw new StackOverflowError()
+        case "/timeout" => throw new SocketTimeoutException("backend")
+        case _          => response.write(ResponseHead(StatusCode.Ok))
+      }
+    }
+    withServer(options(events))(handler) { server =>
+      assertEquals(exchange(server, "/fatal")._1, StatusCode.InternalServerError)
+      assertEquals(exchange(server, "/timeout")._1, StatusCode.InternalServerError)
+      assertEquals(exchange(server, "/")._1, StatusCode.Ok)
+    }
+    val expected             = Seq(
+      "failed POST /fatal",
+      "handled POST /fatal 500",
+      "failed POST /timeout",
+      "handled POST /timeout 500",
+      "handled POST / 200"
+    )
+    assertEquals(events.lines, expected)
+  }
+
+  test("answers a refused request body with its status") {
+    val events = new RecordedEvents()
+    withServer(options(events))(echo) { server =>
+      Using.resource(connect(server)) { client =>
+        writeAll(client, "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n".getBytes)
+        assert(new String(readAll(client)).startsWith("HTTP/1.1 400 "))
+      }
+    }
+    assertEquals(events.lines, Seq("refused 400", "handled POST / 400"))
+  }
+
+  test("reports a response the handler did not finish") {
+    val events               = new RecordedEvents()
+    val handler: HttpHandler = (_, response) => {
+      writeAll(response.start(ResponseHead(StatusCode.Ok)), "partial".getBytes)
+    }
+    withServer(options(events))(handler) { server =>
+      Using.resource(connect(server)) { client =>
+        writeAll(client, "GET / HTTP/1.1\r\nHost: x\r\n\r\n".getBytes)
+        readAll(client)
+      }
+    }
+    assertEquals(events.lines, Seq("failed GET /"))
   }
 
   test("ending the scope stops at once: the port is free and handlers are interrupted") {

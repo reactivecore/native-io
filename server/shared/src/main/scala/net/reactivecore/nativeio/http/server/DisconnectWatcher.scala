@@ -26,7 +26,7 @@ private[server] final class DisconnectWatcher(connection: Connection, http: Http
   }
 
   /**
-   * Waits until the client disconnects; ends only by interruption otherwise.
+   * Waits until the client disconnects before the response is finished; ends only by interruption otherwise.
    *
    * @throws ClientDisconnected
    *   when the client ended the connection or its outgoing direction
@@ -36,11 +36,19 @@ private[server] final class DisconnectWatcher(connection: Connection, http: Http
   def watch(): Nothing = {
     bodyRead.await()
     connection.readDeadline = None
-    if (!http.awaitRequest()) {
+    val requestFollows =
+      try {
+        http.awaitRequest()
+      } catch {
+        case _: IOException if isAnswered => true
+      }
+    if (!requestFollows && !isAnswered) {
       throw new ClientDisconnected()
     }
     never
   }
+
+  private def isAnswered: Boolean = http.state == HttpServerConnection.State.AwaitingRequest
 }
 
 /** The client ended the connection before the response was complete. */

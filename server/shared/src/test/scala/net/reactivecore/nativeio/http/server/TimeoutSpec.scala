@@ -46,6 +46,29 @@ class TimeoutSpec extends munit.FunSuite {
     assertEquals(events.lines, Seq("timed out Body POST /", "handled POST / 408"))
   }
 
+  test("measures the response timeout from the end of the request head") {
+    withServer(options().copy(responseTimeout = Some(short)))(echo) { server =>
+      Using.resource(connect(server)) { client =>
+        writeAll(client, "GET / HTTP/1.1\r\n".getBytes)
+        Thread.sleep(2 * ShortMillis)
+        writeAll(client, "Host: x\r\nConnection: close\r\n\r\n".getBytes)
+        assert(new String(readAll(client)).startsWith("HTTP/1.1 200 "), "no response")
+      }
+    }
+  }
+
+  test("reports a stall within an unread body as a body timeout") {
+    val events               = new RecordedEvents()
+    val handler: HttpHandler = (_, response) => response.write(ResponseHead(StatusCode.Ok))
+    withServer(options(events).copy(idleTimeout = short))(handler) { server =>
+      Using.resource(connect(server)) { client =>
+        writeAll(client, "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nab".getBytes)
+        assert(new String(readAll(client)).startsWith("HTTP/1.1 200 "))
+      }
+    }
+    assertEquals(events.lines, Seq("handled POST / 200", "timed out Body"))
+  }
+
   test("ends a response the client does not read") {
     val events               = new RecordedEvents()
     val ended                = new CountDownLatch(1)

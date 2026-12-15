@@ -5,7 +5,6 @@ import java.net.InetSocketAddress
 import java.nio.channels.ClosedChannelException
 import java.util.concurrent.{ConcurrentHashMap, CountDownLatch, Semaphore, TimeUnit}
 import scala.concurrent.duration._
-import scala.util.control.NonFatal
 
 import ox.{Ox, fork, releaseAfterScope, sleep, supervised}
 
@@ -80,7 +79,8 @@ final class HttpServer private (listener: TcpListener, options: HttpServerOption
         try {
           served.run()
         } catch {
-          case NonFatal(e) => options.events.failed(connection.remoteAddress, None, e)
+          case e: InterruptedException => throw e
+          case e: Throwable            => options.events.failed(connection.remoteAddress, None, e)
         } finally {
           connections.remove(served)
           slots.release()

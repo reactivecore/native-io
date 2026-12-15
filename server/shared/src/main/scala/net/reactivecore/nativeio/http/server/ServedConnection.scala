@@ -5,12 +5,11 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicReference
 import scala.annotation.tailrec
 import scala.concurrent.duration._
-import scala.util.control.NonFatal
 
 import ox.raceResult
 import sttp.model.StatusCode
 
-import net.reactivecore.nativeio.TcpConnection
+import net.reactivecore.nativeio.{ByteReader, TcpConnection}
 import net.reactivecore.nativeio.http.{HttpException, HttpServerConnection, Request, RequestHead, ResponseHead}
 import net.reactivecore.nativeio.http.HttpServerConnection.State
 
@@ -60,13 +59,13 @@ private[server] final class ServedConnection(
     }
   }
 
-  /** Waits for the next request; returns whether one begins. */
+  /** Waits for the next request, skipping the rest of the previous body; returns whether one begins. */
   private def awaitRequest(): Boolean = {
     try {
       http.awaitRequest()
     } catch {
       case _: SocketTimeoutException =>
-        events.timedOut(client, None, TimeoutPhase.Idle)
+        events.timedOut(client, None, if (http.isBodyRead) TimeoutPhase.Idle else TimeoutPhase.Body)
         false
     }
   }
@@ -78,6 +77,7 @@ private[server] final class ServedConnection(
     try {
       val request = http.readRequest()
       connection.readDeadline = options.bodyTimeout.map(_.fromNow)
+      connection.writeDeadline = options.responseTimeout.map(_.fromNow)
       request
     } catch {
       case e: HttpException          =>
@@ -100,22 +100,26 @@ private[server] final class ServedConnection(
    *   when the client disconnected before the handler returned
    */
   private def answer(request: Request): Boolean = {
-    val started  = System.nanoTime()
-    val head     = request.head
-    val response = new ServedResponse(http, stopping)
-    val watcher  = new DisconnectWatcher(connection, http)
-    val watched  = new Request(head, watcher.watched(request.body))
-    val failure  = raceResult(handle(watched, response), watcher.watch())
-    failure match {
-      case Some(_: SocketTimeoutException) =>
-        events.timedOut(client, Some(head), if (canRespond) TimeoutPhase.Body else TimeoutPhase.Response)
-        refuse(response, StatusCode.RequestTimeout)
-      case Some(e)                         => fail(head, response, e)
-      case None if canRespond              =>
-        fail(head, response, new IllegalStateException(s"The handler returned without a response to ${head.target}"))
-      case None                            => ()
+    val started          = System.nanoTime()
+    val head             = request.head
+    val response         = new ServedResponse(http, stopping)
+    val bodyFailures     = new FailureRecorder()
+    val body: ByteReader = (buffer: Array[Byte], offset: Int, length: Int) => {
+      bodyFailures.record(request.body.read(buffer, offset, length))
     }
-    val answered = http.state == State.AwaitingRequest
+    val watcher          = new DisconnectWatcher(connection, http)
+    val failure          = raceResult(handle(new Request(head, watcher.watched(body)), response), watcher.watch())
+    failure match {
+      case Some(e) if bodyFailures.threw(e)       => failReading(head, response, e)
+      case Some(e) if response.failures.threw(e)  => failWriting(head, response, e)
+      case Some(e)                                => fail(head, response, e)
+      case None if http.state == State.Responding =>
+        fail(head, response, new IllegalStateException(s"The handler did not finish the response to ${head.target}"))
+      case None if canRespond                     =>
+        fail(head, response, new IllegalStateException(s"The handler returned without a response to ${head.target}"))
+      case None                                   => ()
+    }
+    val answered         = http.state == State.AwaitingRequest
     if (answered) {
       response.status.foreach { status =>
         events.requestHandled(client, head, status, (System.nanoTime() - started).nanos)
@@ -124,14 +128,49 @@ private[server] final class ServedConnection(
     answered
   }
 
-  /** Runs the handler; returns its failure. */
+  /** Runs the handler; returns its failure, also a fatal one. */
   private def handle(request: Request, response: ResponseSender): Option[Throwable] = {
     try {
       handler.handle(request, response)
       None
     } catch {
       case e: InterruptedException => throw e
-      case NonFatal(e)             => Some(e)
+      case e: Throwable            => Some(e)
+    }
+  }
+
+  /**
+   * Answers a failure of reading the request body: a refused body with its status, a timeout with `408`.
+   *
+   * @throws java.io.IOException
+   *   the failure, when the connection failed
+   */
+  private def failReading(request: RequestHead, response: ResponseSender, failure: Throwable): Unit = {
+    failure match {
+      case e: HttpException          =>
+        events.requestRefused(client, e.status)
+        refuse(response, e.status)
+      case _: SocketTimeoutException =>
+        events.timedOut(client, Some(request), TimeoutPhase.Body)
+        refuse(response, StatusCode.RequestTimeout)
+      case e: IOException            => throw e
+      case e                         => fail(request, response, e)
+    }
+  }
+
+  /**
+   * Answers a failure of writing the response.
+   *
+   * @throws java.io.IOException
+   *   the failure, when the connection failed
+   */
+  private def failWriting(request: RequestHead, response: ResponseSender, failure: Throwable): Unit = {
+    failure match {
+      case _: SocketTimeoutException =>
+        events.timedOut(client, Some(request), TimeoutPhase.Response)
+        refuse(response, StatusCode.RequestTimeout)
+      case e: IOException            => throw e
+      case e                         => fail(request, response, e)
     }
   }
 

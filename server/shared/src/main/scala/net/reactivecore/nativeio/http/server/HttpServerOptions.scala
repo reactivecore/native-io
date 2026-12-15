@@ -35,11 +35,11 @@ case class HttpServerOptions(
     host: String = "0.0.0.0",
     port: Int = HttpServerOptions.DefaultPort,
     maxConnections: Int = HttpServerOptions.DefaultMaxConnections,
-    idleTimeout: FiniteDuration = 60.seconds,
-    headTimeout: FiniteDuration = 30.seconds,
+    idleTimeout: FiniteDuration = HttpServerOptions.DefaultIdleTimeout,
+    headTimeout: FiniteDuration = HttpServerOptions.DefaultHeadTimeout,
     bodyTimeout: Option[FiniteDuration] = None,
     responseTimeout: Option[FiniteDuration] = None,
-    shutdownTimeout: FiniteDuration = 10.seconds,
+    shutdownTimeout: FiniteDuration = HttpServerOptions.DefaultShutdownTimeout,
     limits: HttpLimits = HttpLimits(),
     listen: ListenOptions = ListenOptions(),
     events: HttpServerEvents = HttpServerEvents
@@ -54,4 +54,13 @@ object HttpServerOptions {
 
   /** Default number of connections served at once. */
   val DefaultMaxConnections: Int = 10000
+
+  /** Default longest wait for the next request of a connection. */
+  val DefaultIdleTimeout: FiniteDuration = 60.seconds
+
+  /** Default longest time to read a request head. */
+  val DefaultHeadTimeout: FiniteDuration = 30.seconds
+
+  /** Default time that running requests get to finish when the server stops gracefully. */
+  val DefaultShutdownTimeout: FiniteDuration = 10.seconds
 }
