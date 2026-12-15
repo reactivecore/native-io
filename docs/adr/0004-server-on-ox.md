@@ -1,0 +1,41 @@
+# 4. HTTP server on Ox, in its own module
+
+## Status
+
+Accepted.
+
+## Context
+
+- The server runs a handler per request on a virtual thread, interrupts it when the client disconnects, and stops
+  gracefully or at once. These need structured concurrency: forks that end with their scope, races, and cancellation.
+- The tapir integration builds on Ox anyway; tapir's synchronous servers do as well.
+- The HTTP/1.1 layer stays usable without Ox, also for clients.
+
+## Decisions
+
+### 1. Where does the server live?
+
+- Options:
+  - In `http`: one module less, but every user of the protocol gets Ox.
+  - In a module `server` on top of `http`, the only one that depends on Ox.
+- Decision: its own module `server`.
+
+### 2. Who owns the server's threads?
+
+- Options:
+  - The server itself: it works without a scope, but needs an explicit stop in every case, also after a failure.
+  - The caller's Ox scope: ending the scope stops the server at once.
+- Decision: the caller's scope; a graceful stop is offered in addition.
+
+### 3. What does the concurrency?
+
+- Options:
+  - Own management of virtual threads: no dependency, but cancellation and races written by hand.
+  - Ox forks, races and scopes.
+- Decision: Ox.
+
+## Consequences
+
+- Users of the server need Ox, which is published for the JVM and for Scala Native.
+- A test stops a server by ending the scope it runs in.
+- What the server needs from `http` is public, so other servers can be built on it as well.

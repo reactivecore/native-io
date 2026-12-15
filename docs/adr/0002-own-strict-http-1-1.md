@@ -12,18 +12,45 @@ Accepted.
   available as a library (wvlet/uni). sttp leaves HTTP to libcurl on Scala Native.
 - Two parties that disagree about where a message ends allow request smuggling.
 
-## Decision
+## Decisions
 
-1. An own implementation in `http/`, on `core/` and `sttp-model` only. Ruled out: C parsers such as llhttp, which would
-   need C glue files; a dependency on Ox.
-2. One reader and writer for heads and bodies serves both sides; server and client connection only add the order of
-   messages. Ruled out: separate code for client and server, as in Helidon.
-3. Whatever leaves the end of a message open to interpretation is refused, also where RFC 9112 allows to repair it:
-   several `Content-Length` headers, even with equal values, `Content-Length` with `Transfer-Encoding`, a bare LF.
-   Ruled out: lenient modes.
-4. The request target stays a `String`. Ruled out: sttp's `Uri`, which links libidn2 on Scala Native when parsing.
-5. Response bodies are sent through a `BodyWriter`. Ruled out: passing a `ByteReader`, which does not fit generated
-   output such as server-sent events.
+### 1. Whose HTTP/1.1 implementation?
+
+- Options:
+  - An existing library: none runs blocking on a `Connection` on both platforms.
+  - A C parser such as llhttp: proven, but needs C glue files and covers only parsing.
+  - An own implementation in `http/`, on `core/` and `sttp-model` only: more code to own, but fits both platforms.
+- Decision: an own implementation, without a dependency on Ox.
+
+### 2. Shared or separate code for client and server?
+
+- Options:
+  - Separate code per side, as in Helidon: each side simpler, but framing rules exist twice.
+  - One reader and writer for heads and bodies; client and server connection only add the order of messages.
+- Decision: one reader and writer for both sides.
+
+### 3. How strict is the parser?
+
+- Options:
+  - Lenient, repairing what RFC 9112 allows to repair: accepts more peers, but leaves room for request smuggling.
+  - Strict: whatever leaves the end of a message open to interpretation is refused, such as several `Content-Length`
+    headers, even with equal values, `Content-Length` with `Transfer-Encoding`, or a bare LF.
+- Decision: strict, without a lenient mode.
+
+### 4. What type has the request target?
+
+- Options:
+  - sttp's `Uri`: parsed and convenient, but links libidn2 on Scala Native when parsing.
+  - A `String`: no dependency; parsing is left to the user.
+- Decision: a `String`.
+
+### 5. How is a response body sent?
+
+- Options:
+  - Passing a `ByteReader` the server reads from: simple for stored content, but does not fit generated output such
+    as server-sent events.
+  - Writing to a `BodyWriter`: fits any output.
+- Decision: a `BodyWriter`.
 
 ## Consequences
 

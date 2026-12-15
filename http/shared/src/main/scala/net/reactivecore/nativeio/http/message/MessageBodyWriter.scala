@@ -12,7 +12,7 @@ import net.reactivecore.nativeio.http.BodyWriter
  * @param bodyLength
  *   how the peer finds the end of the body; `None` drops the body
  * @param onFinish
- *   runs once the message is sent completely
+ *   runs once the message is complete, before its last bytes are flushed
  */
 private[http] final class MessageBodyWriter(
     output: MessageOutput,
@@ -48,8 +48,8 @@ private[http] final class MessageBodyWriter(
         case _                                        => ()
       }
       finished = true
-      output.flush()
       onFinish()
+      output.flush()
     }
   }
 

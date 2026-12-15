@@ -11,15 +11,37 @@ Accepted.
 - Who sets a limit and who reads are often different parties: the server limits a request, while the handler of an
   endpoint reads its body.
 
-## Decision
+## Decisions
 
-1. A connection has a deadline for reads and one for writes, each a point in time. Ruled out: a timeout that starts
-   again with each call, as `java.net.Socket` has, because a peer that sends single bytes never runs into it.
-2. They are readable and writable properties of the connection. Ruled out: a parameter of each call, which every layer
-   in between would have to pass on.
-3. Once a deadline has passed, calls fail even if they would not have to wait.
-4. `accept` takes its deadline as a parameter, as no layers are in between. Connecting takes a timeout, as its options
-   are reused for many connections.
+### 1. What does a limit measure?
+
+- Options:
+  - A timeout that starts again with each call, as `java.net.Socket` has: a peer that sends single bytes never runs
+    into it.
+  - A deadline, a point in time for all calls until it is replaced: bounds a whole request, however it is read.
+- Decision: a deadline for reads and one for writes.
+
+### 2. Where are deadlines set?
+
+- Options:
+  - A parameter of each call: every layer in between, such as TLS and HTTP, has to pass it on.
+  - Readable and writable properties of the connection: layers in between need no change.
+- Decision: properties of the connection.
+
+### 3. Does a passed deadline fail calls that would not have to wait?
+
+- Options:
+  - Only calls that wait fail: a peer that keeps a buffer filled is never stopped.
+  - Every call fails once the deadline has passed.
+- Decision: every call fails.
+
+### 4. How do `accept` and connecting take their limits?
+
+- Options:
+  - Properties, as for reads and writes: there are no layers in between that would need them.
+  - A deadline parameter of `accept`, and a timeout in the options of connecting, which are reused for many
+    connections.
+- Decision: a deadline parameter for `accept`, a timeout for connecting.
 
 ## Consequences
 

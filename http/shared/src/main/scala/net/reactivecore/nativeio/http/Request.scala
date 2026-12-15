@@ -12,7 +12,11 @@ import net.reactivecore.nativeio.ByteReader
  * @param body
  *   reads the body from the connection; at its end immediately if there is none
  */
-final class Request(val head: RequestHead, val body: ByteReader)
+final class Request(val head: RequestHead, val body: ByteReader) {
+
+  /** Returns the head, as [[RequestHead.toString]] renders it. */
+  override def toString: String = head.toString
+}
 
 /**
  * Request line and headers of a request.
@@ -31,4 +35,8 @@ case class RequestHead(
     target: String,
     headers: Seq[Header] = Nil,
     version: HttpVersion = HttpVersion.Http11
-) extends HasHeaders
+) extends HasHeaders {
+
+  /** Returns the request line and the headers, with the values of sensitive headers such as `Authorization` masked. */
+  override def toString: String = s"${method.method} $target ${version.text}${Heads.render(headers)}"
+}

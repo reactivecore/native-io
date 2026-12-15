@@ -186,12 +186,38 @@ class HttpServerConnectionSpec extends munit.FunSuite {
     val http   = new HttpServerConnection(new MemoryConnection(get + get))
     intercept[IllegalStateException](http.writeResponse(ok))
     http.readRequest()
+    assertEquals(http.state, HttpServerConnection.State.AwaitingResponse)
     intercept[IllegalStateException](http.readRequest())
     val writer = http.startResponse(ok)
+    assertEquals(http.state, HttpServerConnection.State.Responding)
     intercept[IllegalStateException](http.writeResponse(ok))
     intercept[IllegalStateException](http.readRequest())
     writer.finish()
+    assertEquals(http.state, HttpServerConnection.State.AwaitingRequest)
     assert(http.readRequest().isDefined)
+  }
+
+  test("awaits the next request without consuming it, skipping the rest of the body") {
+    val http = new HttpServerConnection(new MemoryConnection(post + get))
+    assert(http.awaitRequest())
+    val body = http.readRequest().get.body
+    assertEquals(new String(readExactly(body, 2)), "he")
+    assert(!http.isBodyRead)
+    assert(http.awaitRequest())
+    assert(http.isBodyRead)
+    http.writeResponse(ok)
+    assertEquals(http.readRequest().map(_.head.method.method), Some("GET"))
+    http.writeResponse(ok)
+    assert(!http.awaitRequest())
+  }
+
+  test("ends the connection after the next response when the server asks for it") {
+    val http = new HttpServerConnection(new MemoryConnection(get + get))
+    http.readRequest()
+    http.closeAfterResponse()
+    http.writeResponse(ok)
+    assert(!http.isReusable)
+    assert(http.readRequest().isEmpty)
   }
 
   test("fails when the connection ends within a request") {
