@@ -62,11 +62,13 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
 
   def write(buffer: Array[Byte], offset: Int, length: Int): Unit = {
     Objects.checkFromIndexSize(offset, length, buffer.length)
-    locked(writeLock) {
-      changeOutput(OutputState.Open) {
-        (offset until offset + length by TlsEngine.MaxRecordSize).foreach { position =>
-          val count = math.min(TlsEngine.MaxRecordSize, offset + length - position)
-          send(_.encrypt(buffer, position, count))
+    if (length > 0) {
+      locked(writeLock) {
+        changeOutput(OutputState.Open) {
+          (offset until offset + length by TlsEngine.MaxRecordSize).foreach { position =>
+            val count = math.min(TlsEngine.MaxRecordSize, offset + length - position)
+            send(_.encrypt(buffer, position, count))
+          }
         }
       }
     }

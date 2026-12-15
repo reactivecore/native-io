@@ -160,7 +160,7 @@ class TlsSpec extends munit.FunSuite {
 
   test("a read that times out consumes nothing and leaves the connection usable") {
     withClient("-quiet") { (server, client) =>
-      client.readDeadline = Some(50.millis.fromNow)
+      client.readDeadline = Some(ShortMillis.millis.fromNow)
       assert(new Fork(readByte(client)).join().left.exists(_.isInstanceOf[SocketTimeoutException]))
       client.readDeadline = None
       server.send("ab".getBytes)
@@ -178,6 +178,7 @@ class TlsSpec extends munit.FunSuite {
     withClient("-quiet") { (server, client) =>
       client.writeDeadline = Some(Deadline.now)
       intercept[SocketTimeoutException](writeAll(client, "a".getBytes))
+      writeAll(client, Array.emptyByteArray)
       client.writeDeadline = None
       writeAll(client, "b".getBytes)
       server.awaitOutput(_.sameElements("b".getBytes))
@@ -212,7 +213,7 @@ class TlsSpec extends munit.FunSuite {
   test("a handshake without an answer times out") {
     withListener() { listener =>
       val connection = connect(listener)
-      connection.readDeadline = Some(50.millis.fromNow)
+      connection.readDeadline = Some(ShortMillis.millis.fromNow)
       intercept[SocketTimeoutException](Tls.client(connection, "localhost"))
       intercept[ClosedChannelException](readByte(connection))
     }

@@ -1,6 +1,7 @@
 package net.reactivecore.nativeio.http.message
 
 import java.io.IOException
+import java.net.SocketTimeoutException
 
 import net.reactivecore.nativeio.ByteReader
 
@@ -33,7 +34,9 @@ private[http] final class RequestBody(body: BodyReader, expectsContinue: Boolean
       }
       body.read(buffer, offset, length)
     } catch {
-      case e: IOException =>
+      case e: SocketTimeoutException =>
+        throw e
+      case e: IOException            =>
         failed = true
         throw e
     }
@@ -45,7 +48,12 @@ private[http] final class RequestBody(body: BodyReader, expectsContinue: Boolean
   /** Refuses further reads if the client still waits for `100 Continue`. */
   def abandonIfWaiting(): Unit = abandoned = waiting
 
-  /** Reads up to `limit` remaining bytes; returns whether the body ended within them. */
+  /**
+   * Reads up to `limit` remaining bytes; returns whether the body ended within them.
+   *
+   * @throws java.net.SocketTimeoutException
+   *   when a read times out; can be called again then
+   */
   def drain(limit: Int): Boolean = {
     val buffer    = new Array[Byte](RequestBody.DrainBufferSize)
     var remaining = limit.toLong
@@ -55,7 +63,8 @@ private[http] final class RequestBody(body: BodyReader, expectsContinue: Boolean
       }
       isReadable && remaining >= 0
     } catch {
-      case _: IOException => false
+      case e: SocketTimeoutException => throw e
+      case _: IOException            => false
     }
   }
 }

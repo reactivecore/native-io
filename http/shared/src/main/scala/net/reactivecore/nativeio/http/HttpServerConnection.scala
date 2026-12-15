@@ -42,6 +42,9 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
    *   the request, or `None` when no further request can follow on this connection
    * @throws HttpException
    *   when the request is refused; a response with the exception's status may then be written
+   * @throws java.net.SocketTimeoutException
+   *   when the read deadline of the connection passes; a response may then be written if the request had begun,
+   *   otherwise this can be called again
    * @throws java.io.EOFException
    *   when the connection ends within the request
    * @throws IllegalStateException

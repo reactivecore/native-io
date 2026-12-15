@@ -1,12 +1,13 @@
 package net.reactivecore.nativeio.http
 
 import java.io.{EOFException, IOException}
+import java.net.SocketTimeoutException
 import scala.util.Using
 
 import sttp.model.{Header, StatusCode}
 
 import net.reactivecore.nativeio.Fork
-import net.reactivecore.nativeio.TestConnections.{readAll, writeAll}
+import net.reactivecore.nativeio.TestConnections.{readAll, readByte, readExactly, writeAll}
 
 class HttpServerConnectionSpec extends munit.FunSuite {
   private val get  = "GET / HTTP/1.1\r\nHost: x\r\n\r\n"
@@ -24,6 +25,20 @@ class HttpServerConnectionSpec extends munit.FunSuite {
     val http = new HttpServerConnection(new MemoryConnection(post + get), HttpLimits(maxDrain = 5))
     http.readRequest()
     http.writeResponse(ok)
+    assertEquals(http.readRequest().map(_.head.method.method), Some("GET"))
+  }
+
+  test("goes on after timeouts in a body and while skipping the rest of it") {
+    val connection = new MemoryConnection(post.dropRight(3), "l", "lo", get)
+    val http       = new HttpServerConnection(connection)
+    val body       = http.readRequest().get.body
+    assertEquals(new String(readExactly(body, 2)), "he")
+    connection.timeOutNextRead()
+    intercept[SocketTimeoutException](readByte(body))
+    assertEquals(readByte(body), 'l'.toByte)
+    http.writeResponse(ok)
+    connection.timeOutNextRead()
+    intercept[SocketTimeoutException](http.readRequest())
     assertEquals(http.readRequest().map(_.head.method.method), Some("GET"))
   }
 

@@ -135,7 +135,4 @@ class DeadlineSpec extends munit.FunSuite {
       }.get
     }
   }
-
-  /** Milliseconds until a deadline that a test waits for. */
-  private val ShortMillis = 50L
 }

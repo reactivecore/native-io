@@ -14,7 +14,7 @@ private[message] final class HeaderLines(input: MessageInput, limit: Int) {
   private var remaining = limit
 
   /**
-   * Reads the next header. Can be called again after an `InterruptedException`.
+   * Reads the next header. Can be called again after an `InterruptedException` or a `SocketTimeoutException`.
    *
    * @return
    *   the header, or `None` at the empty line that ends the headers; not to be called again then

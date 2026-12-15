@@ -96,6 +96,8 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
    *   the response; its body has to be read to the end before the next request
    * @throws HttpException
    *   when the response is malformed
+   * @throws java.net.SocketTimeoutException
+   *   when a deadline of the connection passes; this can be called again if the response had not begun
    * @throws java.io.EOFException
    *   when the connection ends before or within the response
    * @throws IllegalStateException

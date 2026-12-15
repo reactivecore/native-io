@@ -25,7 +25,8 @@ private[http] final class MessageInput(source: ByteReader) extends ByteReader {
   def atEnd(): Boolean = !hasBuffered && !fill()
 
   /**
-   * Reads a line that ends with CRLF. After an `InterruptedException`, the next call goes on with the same line.
+   * Reads a line that ends with CRLF. After an `InterruptedException` or a `SocketTimeoutException`, the next call goes
+   * on with the same line.
    *
    * @param limit
    *   most characters of the line
