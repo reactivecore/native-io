@@ -38,7 +38,7 @@ in [README.md](README.md#build-and-test).
   append it after its consumer.
 - **Read like an IDE.** A package goes from broad and public to fine and private. A file is
   named after what it contains, never `Utils.scala` or `Helpers.scala`.
-- **File size**: ≤ 200 lines of non-test code per file; split by meaning, not by size.
+- **File size**: ≤ 200 lines of non-test code per file, doc comments not counted; split by meaning, not by size.
 - Group by meaning, not by syntactic form: no `Types.scala`, `Enums.scala`.
 - No magic numbers: a limit is a named constant with a doc comment.
 
