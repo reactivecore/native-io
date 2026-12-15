@@ -11,6 +11,7 @@ import sttp.model.StatusCode
 
 import net.reactivecore.nativeio.TcpConnection
 import net.reactivecore.nativeio.http.{HttpException, HttpServerConnection, Request, ResponseHead}
+import net.reactivecore.nativeio.http.HttpServerConnection.State
 
 /** Serves the requests of one connection, in turn. */
 private[server] final class ServedConnection(
@@ -89,11 +90,11 @@ private[server] final class ServedConnection(
     failure match {
       case Some(_: SocketTimeoutException) => refuse(StatusCode.RequestTimeout)
       case Some(e)                         => fail(e)
-      case None if http.canRespond         =>
+      case None if canRespond              =>
         fail(new IllegalStateException(s"The handler returned without a response to ${request.head.target}"))
       case None                            => ()
     }
-    http.isAnswered
+    http.state == State.AwaitingRequest
   }
 
   /** Runs the handler; returns its failure. */
@@ -110,14 +111,14 @@ private[server] final class ServedConnection(
   /** Reports a failure of the handler and answers with `500` if no response was started. */
   private def fail(failure: Throwable): Unit = {
     options.onError(failure)
-    if (http.canRespond) {
+    if (canRespond) {
       http.writeResponse(ResponseHead(StatusCode.InternalServerError))
     }
   }
 
   /** Answers with `status` and ends the connection; a failure to send is ignored. */
   private def refuse(status: StatusCode): Unit = {
-    if (http.canRespond) {
+    if (canRespond) {
       http.closeAfterResponse()
       try {
         http.writeResponse(ResponseHead(status))
@@ -126,6 +127,9 @@ private[server] final class ServedConnection(
       }
     }
   }
+
+  /** Whether a response to the current request can still be started. */
+  private def canRespond: Boolean = http.state == State.AwaitingResponse
 }
 
 private object ServedConnection {

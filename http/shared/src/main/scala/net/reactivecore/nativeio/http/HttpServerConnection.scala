@@ -3,13 +3,14 @@ package net.reactivecore.nativeio.http
 import sttp.model.{Header, HeaderNames, Method, StatusCode}
 
 import net.reactivecore.nativeio.Connection
+import net.reactivecore.nativeio.http.HttpServerConnection.State
 import net.reactivecore.nativeio.http.message._
 
 /**
  * The server side of an HTTP/1.1 connection: reads requests and writes one response to each, in turn.
  *
- * Not thread-safe. Has to be closed, also after an exception. Switching to another protocol is not supported: responses
- * with a status of 1xx, or of 2xx to `CONNECT`, are refused as invalid.
+ * Not thread-safe, except for `awaitRequest`. Has to be closed, also after an exception. Switching to another protocol
+ * is not supported: responses with a status of 1xx, or of 2xx to `CONNECT`, are refused as invalid.
  *
  * @param connection
  *   the connection to the client
@@ -20,7 +21,7 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   private val input  = new MessageInput(connection)
   private val output = new MessageOutput(connection)
 
-  private var state = HttpServerConnection.State.AwaitingRequest
+  @volatile private var current = State.AwaitingRequest
 
   // Whether another request may follow the current one; false until that one is accepted
   private var keepsConnection = true
@@ -33,10 +34,31 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   private var version = HttpVersion.Http10
 
   // Body of the current request, or of the last one until the next arrives
-  private var body: Option[RequestBody] = None
+  @volatile private var body: Option[RequestBody] = None
+
+  /** Returns where the connection is in the exchange of a request and its response. */
+  def state: State = current
 
   /** Whether the connection may serve another request once the current response is finished. */
   def isReusable: Boolean = keepsConnection
+
+  /** Whether the body of the current request was read to its end; `true` before the first request. */
+  def isBodyRead: Boolean = body.forall(_.isFinished)
+
+  /**
+   * Waits until the next request begins, skipping what is left of the previous request's body. Consumes nothing of the
+   * next request.
+   *
+   * Once the body of the current request is read, this may run on another thread while the response is written; it then
+   * notices a client that disconnects.
+   *
+   * @return
+   *   whether bytes of a request arrived; `false` at the end of the connection, also of the client's direction, or when
+   *   the skipped body is longer than the `maxDrain` of the limits
+   * @throws java.net.SocketTimeoutException
+   *   when the read deadline of the connection passes; this can be called again
+   */
+  def awaitRequest(): Boolean = body.forall(_.drain(limits.maxDrain)) && !input.atEnd()
 
   /**
    * Reads the next request, blocking until it arrives. Skips what is left of the previous request's body.
@@ -54,19 +76,19 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
    *   when the response to the previous request is not finished
    */
   def readRequest(): Option[Request] = {
-    checkState(state == HttpServerConnection.State.AwaitingRequest, "The previous response is not finished")
+    checkState(current == State.AwaitingRequest, "The previous response is not finished")
     if (!keepsConnection || !awaitRequest()) {
       keepsConnection = false
       None
     } else {
-      state = HttpServerConnection.State.AwaitingResponse
+      current = State.AwaitingResponse
       keepsConnection = false
       method = Method.GET
       version = HttpVersion.Http10
       body = None
       val request = HeadReader.readRequestLine(input, limits).map(receive)
       if (request.isEmpty) {
-        state = HttpServerConnection.State.AwaitingRequest
+        current = State.AwaitingRequest
       }
       request
     }
@@ -112,28 +134,11 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
     start(head, Framing.declaredLength(head).fold(undeclared)(BodyLength.Fixed(_)))
   }
 
+  /** Lets the next response end the connection with `Connection: close`, whatever the request asks for. */
+  def closeAfterResponse(): Unit = closing = true
+
   /** Closes the underlying connection. */
   def close(): Unit = connection.close()
-
-  /**
-   * Waits until the next request begins, skipping what is left of the previous request's body.
-   *
-   * @return
-   *   whether bytes of a request arrived; `false` at the end of the connection or when the skipped body is too long
-   */
-  private[http] def awaitRequest(): Boolean = body.forall(_.drain(limits.maxDrain)) && !input.atEnd()
-
-  /** Lets the next response end the connection. */
-  private[http] def closeAfterResponse(): Unit = closing = true
-
-  /** Whether a response to the current request can still be started. */
-  private[http] def canRespond: Boolean = state == HttpServerConnection.State.AwaitingResponse
-
-  /** Whether the body of the last request was read to its end. */
-  private[http] def isBodyRead: Boolean = body.forall(_.isFinished)
-
-  /** Whether the response to the last request is finished. */
-  private[http] def isAnswered: Boolean = state == HttpServerConnection.State.AwaitingRequest
 
   private def receive(requestLine: RequestHead): Request = {
     method = requestLine.method
@@ -147,7 +152,7 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   }
 
   private def start(head: ResponseHead, length: BodyLength): BodyWriter = {
-    checkState(state == HttpServerConnection.State.AwaitingResponse, "There is no request to answer")
+    checkState(current == State.AwaitingResponse, "There is no request to answer")
     require(!head.status.isInformational, "Interim responses are not supported")
     require(!BodyLength.startsTunnel(method, head.status), "Tunnels are not supported")
     val bodyLength = if (BodyLength.isBodiless(method, head.status)) None else Some(length)
@@ -156,8 +161,8 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
     HeadWriter.writeResponse(output, head.copy(headers = completeHeaders(head, bodyLength, keeps = keeps)))
     body.foreach(_.abandonIfWaiting())
     keepsConnection = keeps
-    state = HttpServerConnection.State.Responding
-    new MessageBodyWriter(output, bodyLength, () => state = HttpServerConnection.State.AwaitingRequest)
+    current = State.Responding
+    new MessageBodyWriter(output, bodyLength, () => current = State.AwaitingRequest)
   }
 
   private def completeHeaders(head: ResponseHead, length: Option[BodyLength], keeps: Boolean): Seq[Header] = {
@@ -185,9 +190,18 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   }
 }
 
-private object HttpServerConnection {
+object HttpServerConnection {
 
+  /** Where a server connection is in the exchange of a request and its response. */
   enum State {
-    case AwaitingRequest, AwaitingResponse, Responding
+
+    /** Ready to read the next request; the response to the previous one is finished. */
+    case AwaitingRequest
+
+    /** A request was read, or refused while it was read; no response is started. */
+    case AwaitingResponse
+
+    /** A response is started but not finished. */
+    case Responding
   }
 }
