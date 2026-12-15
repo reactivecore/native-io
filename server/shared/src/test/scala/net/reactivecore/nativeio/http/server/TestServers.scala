@@ -1,0 +1,54 @@
+package net.reactivecore.nativeio.http.server
+
+import java.util.concurrent.ConcurrentLinkedQueue
+
+import ox.supervised
+import sttp.model.{Header, Method, StatusCode}
+
+import net.reactivecore.nativeio.TcpConnection
+import net.reactivecore.nativeio.TestConnections.readAll
+import net.reactivecore.nativeio.http.{HttpClientConnection, RequestHead, ResponseHead}
+
+/** Runs servers on free ports and sends requests to them. */
+object TestServers {
+
+  /** Options of a test server: a free port of the loopback address, failures collected in `errors`. */
+  def options(errors: ConcurrentLinkedQueue[Throwable] = new ConcurrentLinkedQueue()): HttpServerOptions = {
+    HttpServerOptions(host = "127.0.0.1", port = 0, onError = errors.add(_))
+  }
+
+  /** Runs `body` with a server that stops at once afterwards. */
+  def withServer[A](options: HttpServerOptions)(handler: HttpHandler)(body: HttpServer => A): A = {
+    supervised {
+      body(HttpServer.start(options, handler))
+    }
+  }
+
+  /** Answers every request with `200` and its body. */
+  val echo: HttpHandler = (request, response) => {
+    response.write(ResponseHead(StatusCode.Ok), readAll(request.body))
+  }
+
+  /** Connects to `server` without HTTP. */
+  def connect(server: HttpServer): TcpConnection = connect(server.localAddress.getPort)
+
+  /** Connects to `port` of the loopback address. */
+  def connect(port: Int): TcpConnection = TcpConnection.connect("127.0.0.1", port)
+
+  /** Sends a request over `http` and returns status and body of the response. */
+  def exchange(http: HttpClientConnection, target: String, body: String = ""): (StatusCode, String) = {
+    http.writeRequest(RequestHead(Method.POST, target, Seq(Header("Host", "localhost"))), body.getBytes)
+    val response = http.readResponse()
+    (response.head.status, new String(readAll(response.body)))
+  }
+
+  /** Sends one request on a new connection and returns status and body of the response. */
+  def exchange(server: HttpServer, target: String): (StatusCode, String) = {
+    val http = new HttpClientConnection(connect(server))
+    try {
+      exchange(http, target)
+    } finally {
+      http.close()
+    }
+  }
+}

@@ -25,6 +25,9 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   // Whether another request may follow the current one; false until that one is accepted
   private var keepsConnection = true
 
+  // Whether the next response ends the connection regardless of the request
+  private var closing = false
+
   // Method and version of the current request; GET and HTTP/1.0 while its request line is unknown
   private var method  = Method.GET
   private var version = HttpVersion.Http10
@@ -52,7 +55,7 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
    */
   def readRequest(): Option[Request] = {
     checkState(state == HttpServerConnection.State.AwaitingRequest, "The previous response is not finished")
-    if (!keepsConnection || !body.forall(_.drain(limits.maxDrain)) || input.atEnd()) {
+    if (!keepsConnection || !awaitRequest()) {
       keepsConnection = false
       None
     } else {
@@ -112,6 +115,23 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   /** Closes the underlying connection. */
   def close(): Unit = connection.close()
 
+  /**
+   * Waits until the next request begins, skipping what is left of the previous request's body.
+   *
+   * @return
+   *   whether bytes of a request arrived; `false` at the end of the connection or when the skipped body is too long
+   */
+  private[http] def awaitRequest(): Boolean = body.forall(_.drain(limits.maxDrain)) && !input.atEnd()
+
+  /** Lets the next response end the connection. */
+  private[http] def closeAfterResponse(): Unit = closing = true
+
+  /** Whether a response to the current request can still be started. */
+  private[http] def canRespond: Boolean = state == HttpServerConnection.State.AwaitingResponse
+
+  /** Whether the response to the last request is finished. */
+  private[http] def isAnswered: Boolean = state == HttpServerConnection.State.AwaitingRequest
+
   private def receive(requestLine: RequestHead): Request = {
     method = requestLine.method
     version = requestLine.version
@@ -128,7 +148,8 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
     require(!head.status.isInformational, "Interim responses are not supported")
     require(!BodyLength.startsTunnel(method, head.status), "Tunnels are not supported")
     val bodyLength = if (BodyLength.isBodiless(method, head.status)) None else Some(length)
-    val keeps      = keepsConnection && body.forall(_.isReadable) && Framing.keepsConnection(head, head.version)
+    val keeps      =
+      keepsConnection && !closing && body.forall(_.isReadable) && Framing.keepsConnection(head, head.version)
     HeadWriter.writeResponse(output, head.copy(headers = completeHeaders(head, bodyLength, keeps = keeps)))
     body.foreach(_.abandonIfWaiting())
     keepsConnection = keeps

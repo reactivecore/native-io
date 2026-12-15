@@ -13,7 +13,7 @@ ThisBuild / scalacOptions ++= Seq(
 )
 
 lazy val root = rootProject
-  .aggregate(core.jvm, core.native, http.jvm, http.native)
+  .aggregate(core.jvm, core.native, http.jvm, http.native, server.jvm, server.native)
   .settings(
     name           := "rc-native-io-root",
     publish / skip := true
@@ -39,6 +39,21 @@ lazy val http = crossProject(JVMPlatform, NativePlatform)
     libraryDependencies ++= Seq(
       "com.softwaremill.sttp.model" %% "core"  % "1.9.0",
       "org.scalameta"               %% "munit" % "1.3.6" % Test
+    )
+  )
+  .jvmSettings(
+    Test / fork := true
+  )
+
+lazy val server = crossProject(JVMPlatform, NativePlatform)
+  .crossType(CrossType.Full)
+  .in(file("server"))
+  .dependsOn(http % "compile->compile;test->test")
+  .settings(
+    name := "rc-native-io-server",
+    libraryDependencies ++= Seq(
+      "com.softwaremill.ox" %% "core"  % "1.1.3",
+      "org.scalameta"       %% "munit" % "1.3.6" % Test
     )
   )
   .jvmSettings(
