@@ -1,0 +1,76 @@
+package net.reactivecore.nativeio.tapir
+
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
+import scala.jdk.CollectionConverters._
+
+import sttp.model.{Header, Method, StatusCode}
+import sttp.shared.Identity
+import sttp.tapir._
+import sttp.tapir.server.interceptor.cors.CORSInterceptor
+import sttp.tapir.server.interceptor.metrics.MetricsRequestInterceptor
+import sttp.tapir.server.metrics.{EndpointMetric, Metric}
+
+import net.reactivecore.nativeio.tapir.TapirTestServers._
+
+class TapirInterceptorSpec extends munit.FunSuite {
+
+  private val endpoints = List(
+    endpoint.post.in("text").in(stringBody).out(stringBody).handleSuccess(identity),
+    endpoint.get.in("count").in(query[Int]("n")).out(stringBody).handleSuccess(n => (n + 1).toString),
+    endpoint.get.in("fail").out(stringBody).handleSuccess(_ => throw new IllegalStateException("failed"))
+  )
+
+  test("answers unknown paths with 404, other methods with 405 and undecodable input with 400") {
+    withEndpoints(endpoints) { server =>
+      assertEquals(send(server, Method.GET, "/count?n=1").body, "2")
+      assertEquals(send(server, Method.GET, "/other").status, StatusCode.NotFound)
+      assertEquals(send(server, Method.GET, "/text").status, StatusCode.MethodNotAllowed)
+      assertEquals(send(server, Method.GET, "/count?n=x").status, StatusCode.BadRequest)
+    }
+  }
+
+  test("answers exceptions of the server logic with 500 and logs them") {
+    val logged  = new ConcurrentLinkedQueue[Throwable]()
+    val log     = TapirServerOptions.defaultServerLog.doLogExceptions((_, failure) => logged.add(failure): Unit)
+    val options = TapirServerOptions.customiseInterceptors.serverLog(log).options
+    withEndpoints(endpoints, options) { server =>
+      assertEquals(send(server, Method.GET, "/fail").status, StatusCode.InternalServerError)
+    }
+    assertEquals(logged.asScala.toList.map(_.getMessage), List("failed"))
+  }
+
+  test("reports complete response bodies to metrics") {
+    val bodies  = new AtomicInteger()
+    val metric  = Metric[Identity, AtomicInteger](
+      bodies,
+      onRequest = (_, counter, _) => {
+        EndpointMetric[Identity](onResponseBody = Some((_, _) => counter.incrementAndGet(): Unit))
+      }
+    )
+    val options = TapirServerOptions.customiseInterceptors
+      .metricsInterceptor(new MetricsRequestInterceptor[Identity](List(metric), Nil))
+      .options
+    withEndpoints(endpoints, options) { server =>
+      assertEquals(send(server, Method.POST, "/text", body = "a").body, "a")
+      assertEquals(send(server, Method.POST, "/text", body = "b").body, "b")
+    }
+    assertEquals(bodies.get, 2)
+  }
+
+  test("answers CORS preflight requests") {
+    val options = TapirServerOptions.customiseInterceptors.corsInterceptor(CORSInterceptor.default[Identity]).options
+    withEndpoints(endpoints, options) { server =>
+      val preflight = Seq(Header("Origin", "http://example.com"), Header("Access-Control-Request-Method", "POST"))
+      val reply     = send(server, Method.OPTIONS, "/text", preflight)
+      assert(reply.status.isSuccess, reply)
+      assertEquals(reply.header("Access-Control-Allow-Origin"), Some("*"))
+    }
+  }
+
+  test("answers a request whose URI is invalid with 400") {
+    withEndpoints(endpoints) { server =>
+      assertEquals(send(server, Method.GET, "/count?n=1", Seq(Header("Host", "x:port"))).status, StatusCode.BadRequest)
+    }
+  }
+}
