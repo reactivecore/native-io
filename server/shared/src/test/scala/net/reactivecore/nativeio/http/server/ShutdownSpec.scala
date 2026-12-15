@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import scala.concurrent.duration._
 import scala.util.{Try, Using}
 
-import ox.never
+import ox.{never, supervised}
 import sttp.model.StatusCode
 
 import net.reactivecore.nativeio.Fork
@@ -35,7 +35,7 @@ class ShutdownSpec extends munit.FunSuite {
         awaitOpen(started)
         val stopped = new Fork(server.stop())
         assertEquals(readAll(idle).length, 0)
-        intercept[IOException](connect(server))
+        awaitCondition(Try(connect(server).close()).isFailure)
         release.countDown()
         assertEquals(running.join(), Right((StatusCode.Ok, "done")))
         assert(!busy.isReusable)
@@ -61,6 +61,16 @@ class ShutdownSpec extends munit.FunSuite {
       server.stop()
       assert(finalized.get)
       assert(client.join().exists(_.isFailure))
+    }
+  }
+
+  test("closing the server stops it") {
+    supervised {
+      val port = Using.resource(HttpServer.start(options(), echo)) { server =>
+        assertEquals(exchange(server, "/"), (StatusCode.Ok, ""))
+        server.localAddress.getPort
+      }
+      intercept[IOException](connect(port))
     }
   }
 

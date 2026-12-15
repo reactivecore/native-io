@@ -4,13 +4,14 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicReference
 import scala.annotation.tailrec
+import scala.concurrent.duration._
 import scala.util.control.NonFatal
 
 import ox.raceResult
 import sttp.model.StatusCode
 
 import net.reactivecore.nativeio.TcpConnection
-import net.reactivecore.nativeio.http.{HttpException, HttpServerConnection, Request, ResponseHead}
+import net.reactivecore.nativeio.http.{HttpException, HttpServerConnection, Request, RequestHead, ResponseHead}
 import net.reactivecore.nativeio.http.HttpServerConnection.State
 
 /** Serves the requests of one connection, in turn. */
@@ -22,7 +23,9 @@ private[server] final class ServedConnection(
 ) {
   import ServedConnection.Phase
 
-  private val http = new HttpServerConnection(connection, options.limits)
+  private val http   = new HttpServerConnection(connection, options.limits)
+  private val events = options.events
+  private val client = connection.remoteAddress
 
   // Idle while waiting for a request, Closed once a stopping server closed it then
   private val phase = new AtomicReference(Phase.Idle)
@@ -49,11 +52,22 @@ private[server] final class ServedConnection(
   private def serveFrom(current: Phase): Unit = {
     if (phase.compareAndSet(current, Phase.Idle) && !stopping()) {
       connection.readDeadline = Some(options.idleTimeout.fromNow)
-      if (http.awaitRequest() && phase.compareAndSet(Phase.Idle, Phase.Busy)) {
+      if (awaitRequest() && phase.compareAndSet(Phase.Idle, Phase.Busy)) {
         if (receive().exists(answer) && http.isReusable) {
           serveFrom(Phase.Busy)
         }
       }
+    }
+  }
+
+  /** Waits for the next request; returns whether one begins. */
+  private def awaitRequest(): Boolean = {
+    try {
+      http.awaitRequest()
+    } catch {
+      case _: SocketTimeoutException =>
+        events.timedOut(client, None, TimeoutPhase.Idle)
+        false
     }
   }
 
@@ -67,10 +81,12 @@ private[server] final class ServedConnection(
       request
     } catch {
       case e: HttpException          =>
-        refuse(e.status)
+        events.requestRefused(client, e.status)
+        refuse(new ServedResponse(http, stopping), e.status)
         None
       case _: SocketTimeoutException =>
-        refuse(StatusCode.RequestTimeout)
+        events.timedOut(client, None, TimeoutPhase.Head)
+        refuse(new ServedResponse(http, stopping), StatusCode.RequestTimeout)
         None
     }
   }
@@ -84,23 +100,34 @@ private[server] final class ServedConnection(
    *   when the client disconnected before the handler returned
    */
   private def answer(request: Request): Boolean = {
-    val watcher = new DisconnectWatcher(connection, http)
-    val watched = new Request(request.head, watcher.watched(request.body))
-    val failure = raceResult(handle(watched), watcher.watch())
+    val started  = System.nanoTime()
+    val head     = request.head
+    val response = new ServedResponse(http, stopping)
+    val watcher  = new DisconnectWatcher(connection, http)
+    val watched  = new Request(head, watcher.watched(request.body))
+    val failure  = raceResult(handle(watched, response), watcher.watch())
     failure match {
-      case Some(_: SocketTimeoutException) => refuse(StatusCode.RequestTimeout)
-      case Some(e)                         => fail(e)
+      case Some(_: SocketTimeoutException) =>
+        events.timedOut(client, Some(head), if (canRespond) TimeoutPhase.Body else TimeoutPhase.Response)
+        refuse(response, StatusCode.RequestTimeout)
+      case Some(e)                         => fail(head, response, e)
       case None if canRespond              =>
-        fail(new IllegalStateException(s"The handler returned without a response to ${request.head.target}"))
+        fail(head, response, new IllegalStateException(s"The handler returned without a response to ${head.target}"))
       case None                            => ()
     }
-    http.state == State.AwaitingRequest
+    val answered = http.state == State.AwaitingRequest
+    if (answered) {
+      response.status.foreach { status =>
+        events.requestHandled(client, head, status, (System.nanoTime() - started).nanos)
+      }
+    }
+    answered
   }
 
   /** Runs the handler; returns its failure. */
-  private def handle(request: Request): Option[Throwable] = {
+  private def handle(request: Request, response: ResponseSender): Option[Throwable] = {
     try {
-      handler.handle(request, new ResponseSender(http, stopping))
+      handler.handle(request, response)
       None
     } catch {
       case e: InterruptedException => throw e
@@ -109,19 +136,19 @@ private[server] final class ServedConnection(
   }
 
   /** Reports a failure of the handler and answers with `500` if no response was started. */
-  private def fail(failure: Throwable): Unit = {
-    options.onError(failure)
+  private def fail(request: RequestHead, response: ResponseSender, failure: Throwable): Unit = {
+    events.failed(client, Some(request), failure)
     if (canRespond) {
-      http.writeResponse(ResponseHead(StatusCode.InternalServerError))
+      response.write(ResponseHead(StatusCode.InternalServerError))
     }
   }
 
   /** Answers with `status` and ends the connection; a failure to send is ignored. */
-  private def refuse(status: StatusCode): Unit = {
+  private def refuse(response: ResponseSender, status: StatusCode): Unit = {
     if (canRespond) {
       http.closeAfterResponse()
       try {
-        http.writeResponse(ResponseHead(status))
+        response.write(ResponseHead(status))
       } catch {
         case _: IOException => ()
       }

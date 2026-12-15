@@ -1,6 +1,6 @@
 package net.reactivecore.nativeio.http.server
 
-import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch}
+import java.util.concurrent.CountDownLatch
 import scala.util.Using
 
 import ox.never
@@ -21,9 +21,9 @@ class DisconnectSpec extends munit.FunSuite {
     ("closes after sending the body", post, _.close())
   ).foreach { case (name, request, disconnect) =>
     test(s"interrupts the handler when the client $name, without reporting it") {
-      val errors  = new ConcurrentLinkedQueue[Throwable]()
+      val events  = new RecordedEvents()
       val blocked = new BlockingHandler()
-      withServer(options(errors))(blocked) { server =>
+      withServer(options(events))(blocked) { server =>
         Using.resource(connect(server)) { client =>
           writeAll(client, request.getBytes)
           awaitOpen(blocked.started)
@@ -32,7 +32,7 @@ class DisconnectSpec extends munit.FunSuite {
         }
         assertEquals(exchange(server, "/"), (StatusCode.Ok, ""))
       }
-      assert(errors.isEmpty, errors)
+      assertEquals(events.lines, Seq("handled POST / 200"))
     }
   }
 

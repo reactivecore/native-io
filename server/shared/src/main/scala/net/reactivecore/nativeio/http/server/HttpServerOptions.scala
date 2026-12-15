@@ -28,8 +28,8 @@ import net.reactivecore.nativeio.http.HttpLimits
  *   limits of received requests
  * @param listen
  *   options of the listener and the accepted connections
- * @param onError
- *   receives failures of handlers, and of accepting connections
+ * @param events
+ *   receives what happens in the server
  */
 case class HttpServerOptions(
     host: String = "0.0.0.0",
@@ -42,7 +42,7 @@ case class HttpServerOptions(
     shutdownTimeout: FiniteDuration = 10.seconds,
     limits: HttpLimits = HttpLimits(),
     listen: ListenOptions = ListenOptions(),
-    onError: Throwable => Unit = _.printStackTrace()
+    events: HttpServerEvents = HttpServerEvents
 ) {
   require(maxConnections > 0, s"Most connections must be positive: $maxConnections")
 }

@@ -1,6 +1,6 @@
 package net.reactivecore.nativeio.http.server
 
-import net.reactivecore.nativeio.http.{BodyWriter, HttpServerConnection, Request, ResponseHead}
+import net.reactivecore.nativeio.http.{BodyWriter, Request, ResponseHead}
 
 /** Answers the requests of an [[HttpServer]]; called by many threads at once. */
 trait HttpHandler {
@@ -21,7 +21,7 @@ trait HttpHandler {
 }
 
 /** Sends the one response to a request. */
-final class ResponseSender private[server] (http: HttpServerConnection, stopping: () => Boolean) {
+trait ResponseSender {
 
   /**
    * Sends a complete response.
@@ -35,10 +35,7 @@ final class ResponseSender private[server] (http: HttpServerConnection, stopping
    * @throws IllegalStateException
    *   when a response was started before
    */
-  def write(head: ResponseHead, body: Array[Byte] = Array.emptyByteArray): Unit = {
-    prepare()
-    http.writeResponse(head, body)
-  }
+  def write(head: ResponseHead, body: Array[Byte] = Array.emptyByteArray): Unit
 
   /**
    * Starts a response whose body is written piece by piece. Without a `Content-Length` in `head`, the body is sent
@@ -53,14 +50,5 @@ final class ResponseSender private[server] (http: HttpServerConnection, stopping
    * @throws IllegalStateException
    *   when a response was started before
    */
-  def start(head: ResponseHead): BodyWriter = {
-    prepare()
-    http.startResponse(head)
-  }
-
-  private def prepare(): Unit = {
-    if (stopping()) {
-      http.closeAfterResponse()
-    }
-  }
+  def start(head: ResponseHead): BodyWriter
 }

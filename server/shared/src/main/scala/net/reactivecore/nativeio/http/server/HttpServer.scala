@@ -17,7 +17,8 @@ import net.reactivecore.nativeio.{TcpConnection, TcpListener}
  * Runs in the scope it was started in; when that scope ends, the server stops at once: it closes the listener and all
  * connections, and interrupts running handlers.
  */
-final class HttpServer private (listener: TcpListener, options: HttpServerOptions, handler: HttpHandler) {
+final class HttpServer private (listener: TcpListener, options: HttpServerOptions, handler: HttpHandler)
+    extends AutoCloseable {
   @volatile private var stopping = false
 
   private val connections = ConcurrentHashMap.newKeySet[ServedConnection]()
@@ -40,6 +41,9 @@ final class HttpServer private (listener: TcpListener, options: HttpServerOption
     stopped.await()
   }
 
+  /** Stops gracefully, as [[stop]] does; blocks up to the `shutdownTimeout` of [[HttpServerOptions]]. */
+  def close(): Unit = stop()
+
   private def run(): Unit = {
     try {
       supervised {
@@ -59,7 +63,7 @@ final class HttpServer private (listener: TcpListener, options: HttpServerOption
       } catch {
         case _: ClosedChannelException if stopping => ()
         case e: IOException                        =>
-          options.onError(e)
+          options.events.acceptFailed(e)
           sleep(HttpServer.AcceptRetryDelay)
       }
     }
@@ -68,6 +72,7 @@ final class HttpServer private (listener: TcpListener, options: HttpServerOption
   private def serve(connection: TcpConnection)(using Ox): Unit = {
     if (!slots.tryAcquire()) {
       connection.close()
+      options.events.connectionRejected(connection.remoteAddress)
     } else {
       val served = new ServedConnection(connection, options, handler, () => stopping)
       connections.add(served)
@@ -75,7 +80,7 @@ final class HttpServer private (listener: TcpListener, options: HttpServerOption
         try {
           served.run()
         } catch {
-          case NonFatal(e) => options.onError(e)
+          case NonFatal(e) => options.events.failed(connection.remoteAddress, None, e)
         } finally {
           connections.remove(served)
           slots.release()

@@ -2,7 +2,7 @@ package net.reactivecore.nativeio.http.server
 
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.{CompletableFuture, ConcurrentLinkedQueue, CountDownLatch}
+import java.util.concurrent.{CompletableFuture, CountDownLatch}
 import scala.util.{Try, Using}
 
 import ox.{forkCancellable, never, supervised}
@@ -15,14 +15,28 @@ import net.reactivecore.nativeio.http.server.TestServers._
 
 class HttpServerSpec extends munit.FunSuite {
 
-  test("serves several requests per connection on a port of the system") {
-    withServer(options())(echo) { server =>
+  test("serves several requests per connection on a port of the system and reports them") {
+    val events = new RecordedEvents()
+    withServer(options(events))(echo) { server =>
       assert(server.localAddress.getPort > 0)
       Using.resource(new HttpClientConnection(connect(server))) { http =>
         assertEquals(exchange(http, "/", "hello"), (StatusCode.Ok, "hello"))
         assertEquals(exchange(http, "/", "world"), (StatusCode.Ok, "world"))
       }
     }
+    assertEquals(events.lines, Seq("handled POST / 200", "handled POST / 200"))
+    assert(events.clients.forall(_.getAddress.isLoopbackAddress), events.clients)
+  }
+
+  test("refuses a malformed request and reports it") {
+    val events = new RecordedEvents()
+    withServer(options(events))(echo) { server =>
+      Using.resource(connect(server)) { client =>
+        writeAll(client, "GET / HTTP/1.1\r\n\r\n".getBytes)
+        assert(new String(readAll(client)).startsWith("HTTP/1.1 400 "))
+      }
+    }
+    assertEquals(events.lines, Seq("refused 400"))
   }
 
   test("a blocked handler does not hold up other connections") {
@@ -45,7 +59,8 @@ class HttpServerSpec extends munit.FunSuite {
   }
 
   test("closes connections above the limit right after accepting them") {
-    withServer(options().copy(maxConnections = 1))(echo) { server =>
+    val events = new RecordedEvents()
+    withServer(options(events).copy(maxConnections = 1))(echo) { server =>
       Using.resource(new HttpClientConnection(connect(server))) { first =>
         assertEquals(exchange(first, "/", "a"), (StatusCode.Ok, "a"))
         Using.resource(connect(server)) { second =>
@@ -54,10 +69,11 @@ class HttpServerSpec extends munit.FunSuite {
         assertEquals(exchange(first, "/", "b"), (StatusCode.Ok, "b"))
       }
     }
+    assert(events.lines.contains("rejected"), events.lines)
   }
 
   test("answers a failing handler with 500, reports it and goes on") {
-    val errors               = new ConcurrentLinkedQueue[Throwable]()
+    val events               = new RecordedEvents()
     val handler: HttpHandler = (request, response) => {
       request.head.target match {
         case "/fail"   => throw new IllegalArgumentException("failed")
@@ -65,14 +81,22 @@ class HttpServerSpec extends munit.FunSuite {
         case _         => response.write(ResponseHead(StatusCode.Ok))
       }
     }
-    withServer(options(errors))(handler) { server =>
+    withServer(options(events))(handler) { server =>
       Using.resource(new HttpClientConnection(connect(server))) { http =>
         assertEquals(exchange(http, "/fail")._1, StatusCode.InternalServerError)
         assertEquals(exchange(http, "/silent")._1, StatusCode.InternalServerError)
         assertEquals(exchange(http, "/")._1, StatusCode.Ok)
       }
     }
-    assertEquals(errors.size, 2)
+    val expected             = Seq(
+      "failed POST /fail",
+      "handled POST /fail 500",
+      "failed POST /silent",
+      "handled POST /silent 500",
+      "handled POST / 200"
+    )
+    assertEquals(events.lines, expected)
+    assertEquals(events.failures.size, 2)
   }
 
   test("closes the connection when a handler fails after starting the response") {
