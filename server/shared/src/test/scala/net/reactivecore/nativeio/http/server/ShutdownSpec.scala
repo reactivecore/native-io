@@ -19,7 +19,7 @@ class ShutdownSpec extends munit.FunSuite {
   test("stop lets running requests finish, closes idle connections and refuses new ones") {
     val started              = new CountDownLatch(1)
     val release              = new CountDownLatch(1)
-    val handler: HttpHandler = (request, response) => {
+    val handler: HttpHandler = (_, request, response) => {
       if (request.head.target == "/slow") {
         started.countDown()
         release.await()
@@ -47,7 +47,7 @@ class ShutdownSpec extends munit.FunSuite {
   test("stop interrupts requests that do not finish in time") {
     val started              = new CountDownLatch(1)
     val finalized            = new AtomicBoolean(false)
-    val handler: HttpHandler = (_, _) => {
+    val handler: HttpHandler = (_, _, _) => {
       try {
         started.countDown()
         never

@@ -29,6 +29,18 @@ class HttpServerSpec extends munit.FunSuite {
     assert(events.clients.forall(_.getAddress.isLoopbackAddress), events.clients)
   }
 
+  test("tells the handler both ends of the connection") {
+    val handler: HttpHandler = (connection, _, response) => {
+      response.write(ResponseHead(StatusCode.Ok), s"${connection.local} ${connection.remote}".getBytes)
+    }
+    withServer(options())(handler) { server =>
+      Using.resource(connect(server)) { client =>
+        val http = new HttpClientConnection(client)
+        assertEquals(exchange(http, "/")._2, s"${client.remoteAddress} ${client.localAddress}")
+      }
+    }
+  }
+
   test("refuses a malformed request and reports it") {
     val events = new RecordedEvents()
     withServer(options(events))(echo) { server =>
@@ -43,7 +55,7 @@ class HttpServerSpec extends munit.FunSuite {
   test("a blocked handler does not hold up other connections") {
     val started              = new CountDownLatch(1)
     val release              = new CountDownLatch(1)
-    val handler: HttpHandler = (request, response) => {
+    val handler: HttpHandler = (_, request, response) => {
       if (request.head.target == "/block") {
         started.countDown()
         release.await()
@@ -75,7 +87,7 @@ class HttpServerSpec extends munit.FunSuite {
 
   test("answers a failing handler with 500, reports it and goes on") {
     val events               = new RecordedEvents()
-    val handler: HttpHandler = (request, response) => {
+    val handler: HttpHandler = (_, request, response) => {
       request.head.target match {
         case "/fail"   => throw new IllegalArgumentException("failed")
         case "/silent" => ()
@@ -101,7 +113,7 @@ class HttpServerSpec extends munit.FunSuite {
   }
 
   test("closes the connection when a handler fails after starting the response") {
-    val handler: HttpHandler = (_, response) => {
+    val handler: HttpHandler = (_, _, response) => {
       writeAll(response.start(ResponseHead(StatusCode.Ok)), "partial".getBytes)
       throw new IllegalStateException("failed")
     }
@@ -114,7 +126,7 @@ class HttpServerSpec extends munit.FunSuite {
 
   test("answers fatal errors and timeouts of a handler's own with 500, without ending the server") {
     val events               = new RecordedEvents()
-    val handler: HttpHandler = (request, response) => {
+    val handler: HttpHandler = (_, request, response) => {
       request.head.target match {
         case "/fatal"   => throw new StackOverflowError()
         case "/timeout" => throw new SocketTimeoutException("backend")
@@ -149,7 +161,7 @@ class HttpServerSpec extends munit.FunSuite {
 
   test("reports a response the handler did not finish") {
     val events               = new RecordedEvents()
-    val handler: HttpHandler = (_, response) => {
+    val handler: HttpHandler = (_, _, response) => {
       writeAll(response.start(ResponseHead(StatusCode.Ok)), "partial".getBytes)
     }
     withServer(options(events))(handler) { server =>
@@ -165,7 +177,7 @@ class HttpServerSpec extends munit.FunSuite {
     val port                 = new CompletableFuture[Int]()
     val started              = new CountDownLatch(1)
     val finalized            = new AtomicBoolean(false)
-    val handler: HttpHandler = (_, _) => {
+    val handler: HttpHandler = (_, _, _) => {
       try {
         started.countDown()
         never

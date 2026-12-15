@@ -39,7 +39,7 @@ class DisconnectSpec extends munit.FunSuite {
 
   test("answers pipelined requests in order without interrupting the handler") {
     val release              = new CountDownLatch(1)
-    val handler: HttpHandler = (request, response) => {
+    val handler: HttpHandler = (_, request, response) => {
       if (request.head.target == "/first") {
         release.await()
       }
@@ -61,7 +61,7 @@ class DisconnectSpec extends munit.FunSuite {
     val events               = new RecordedEvents()
     val release              = new CountDownLatch(1)
     val completed            = new AtomicBoolean(false)
-    val handler: HttpHandler = (_, response) => {
+    val handler: HttpHandler = (_, _, response) => {
       response.write(ResponseHead(StatusCode.Ok))
       release.await()
       completed.set(true)
@@ -88,7 +88,7 @@ private final class BlockingHandler extends HttpHandler {
   val started   = new CountDownLatch(1)
   val finalized = new CountDownLatch(1)
 
-  def handle(request: Request, response: ResponseSender): Unit = {
+  def handle(connection: ConnectionInfo, request: Request, response: ResponseSender): Unit = {
     if (request.head.target == "/block") {
       try {
         readAll(request.body)
