@@ -74,9 +74,11 @@ in [README.md](README.md#build-and-test).
   backticks.
 - Public docs describe behaviour, not implementation details: no poller, backend or system call
   in them.
-- Rationale goes in `docs/adr/`, one decision per file, at most one screen, sections `Status`,
-  `Context`, `Decision`, `Consequences`. An ADR records a decision and the alternative it rules
-  out, never the implementation. It stands on its own, without links to tickets.
+- Rationale goes in `docs/adr/`: one or more related decisions per file, kept short, sections
+  `Status`, `Context`, `Decisions`, `Consequences`. Each decision is a `###` heading with its open
+  question, then `Options` (every alternative with its trade-off) and `Decision` (the choice and
+  why). A choice without a real alternative is no decision and is left out. An ADR never
+  describes the implementation. It stands on its own, without links to tickets.
 
 ## Tests
 
