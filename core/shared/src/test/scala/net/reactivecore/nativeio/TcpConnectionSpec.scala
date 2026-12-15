@@ -22,6 +22,20 @@ class TcpConnectionSpec extends munit.FunSuite {
     }
   }
 
+  test("accepted and opened connections probe idle peers when told to") {
+    Seq(true, false).foreach { keepAlive =>
+      val options = ConnectionOptions(keepAlive = keepAlive)
+      withListener(options = ListenOptions(connection = options)) { listener =>
+        Using.Manager { use =>
+          val port   = listener.localAddress.getPort
+          val opened = use(TcpConnection.connect("127.0.0.1", port, ConnectOptions(connection = options)))
+          assertEquals(SocketState.keepAlive(opened), keepAlive)
+          assertEquals(SocketState.keepAlive(use(listener.accept())), keepAlive)
+        }.get
+      }
+    }
+  }
+
   test("a refused connection throws ConnectException") {
     val port = withListener()(_.localAddress.getPort)
     intercept[ConnectException](TcpConnection.connect("127.0.0.1", port))
@@ -34,8 +48,9 @@ class TcpConnectionSpec extends munit.FunSuite {
   test("tries the addresses of a host in order until one accepts") {
     withListener() { listener =>
       val addresses = List(InetAddress.getByName("::1"), InetAddress.getByName("127.0.0.1"))
-      Using.resource(Connector.connectFirst(addresses, listener.localAddress.getPort, ConnectOptions())) { connection =>
-        assertEquals(connection.remoteAddress.getAddress, InetAddress.getByName("127.0.0.1"))
+      Using.resource(Connector.connectFirst(addresses, listener.localAddress.getPort, ConnectionOptions())) {
+        connection =>
+          assertEquals(connection.remoteAddress.getAddress, InetAddress.getByName("127.0.0.1"))
       }
     }
   }
@@ -43,7 +58,7 @@ class TcpConnectionSpec extends munit.FunSuite {
   test("throws the last failure with the earlier ones suppressed") {
     val port      = withListener()(_.localAddress.getPort)
     val addresses = List.fill(2)(InetAddress.getByName("127.0.0.1"))
-    val failure   = intercept[ConnectException](Connector.connectFirst(addresses, port, ConnectOptions()))
+    val failure   = intercept[ConnectException](Connector.connectFirst(addresses, port, ConnectionOptions()))
     assertEquals(failure.getSuppressed.length, 1)
   }
 
@@ -54,9 +69,6 @@ class TcpConnectionSpec extends munit.FunSuite {
     blocked.thread.interrupt()
     assert(blocked.join().left.exists(_.isInstanceOf[InterruptedException]))
   }
-
-  /** An address of TEST-NET-1 (RFC 5737), never routed: a connect to it waits for an answer that does not come. */
-  private val UnroutableHost = "192.0.2.1"
 
   /** Milliseconds within which a connect that does not block ends. */
   private val SettleMillis = 500L

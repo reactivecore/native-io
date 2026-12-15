@@ -2,6 +2,7 @@ package net.reactivecore.nativeio
 
 import java.net.{Inet4Address, InetSocketAddress}
 
+import scala.concurrent.duration.Deadline
 import scala.scalanative.posix.errno.{EINPROGRESS, EINTR, ENOTCONN}
 import scala.scalanative.posix.netinet.in.{IPPROTO_IPV6, IPV6_V6ONLY}
 import scala.scalanative.posix.netdbOps._
@@ -40,13 +41,13 @@ private[nativeio] object TcpPlatform {
     }
   }
 
-  def connect(address: InetSocketAddress, options: ConnectionOptions): TcpConnection = {
+  def connect(address: InetSocketAddress, options: ConnectionOptions, deadline: Option[Deadline]): TcpConnection = {
     val family     = if (address.getAddress.isInstanceOf[Inet4Address]) AF_INET else AF_INET6
     val descriptor = new Descriptor(Sockets.open(family), poller)
     try {
       Sockets.configure(descriptor.fd, options)
       descriptor.use { fd =>
-        establish(fd, address)
+        establish(fd, address, deadline)
       }
       new NativeTcpConnection(descriptor, address)
     } catch {
@@ -56,7 +57,7 @@ private[nativeio] object TcpPlatform {
     }
   }
 
-  private def establish(fd: Int, address: InetSocketAddress): Unit = {
+  private def establish(fd: Int, address: InetSocketAddress, deadline: Option[Deadline]): Unit = {
     val target = new AddressBuffer()
     target.store(address)
     val result = target.runWithAddress { (pointer, length) =>
@@ -68,7 +69,7 @@ private[nativeio] object TcpPlatform {
         throw Errno.connectException(s"connect $address", code)
       }
       while (!connected(fd, address)) {
-        poller.await(fd, Interest.Write)
+        poller.await(fd, Interest.Write, deadline)
       }
     }
   }

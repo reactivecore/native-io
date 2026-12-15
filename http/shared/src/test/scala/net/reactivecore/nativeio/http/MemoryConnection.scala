@@ -1,7 +1,9 @@
 package net.reactivecore.nativeio.http
 
 import java.io.ByteArrayOutputStream
+import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets.ISO_8859_1
+import scala.concurrent.duration.Deadline
 
 import net.reactivecore.nativeio.Connection
 
@@ -10,20 +12,33 @@ final class MemoryConnection(pieces: String*) extends Connection {
   private var remaining = pieces.filter(_.nonEmpty).map(_.getBytes(ISO_8859_1)).toList
   private val output    = new ByteArrayOutputStream()
 
+  private var timesOutRead    = false
   private var interruptsWrite = false
   private var closed          = false
+
+  var readDeadline: Option[Deadline]  = None
+  var writeDeadline: Option[Deadline] = None
 
   /** Everything written so far. */
   def written: String = new String(output.toByteArray, ISO_8859_1)
 
-  def read(buffer: Array[Byte], offset: Int, length: Int): Int = remaining match {
-    case Nil           => -1
-    case piece :: rest =>
-      val count = math.min(length, piece.length)
-      System.arraycopy(piece, 0, buffer, offset, count)
-      remaining = if (count == piece.length) rest else piece.drop(count) :: rest
-      count
+  def read(buffer: Array[Byte], offset: Int, length: Int): Int = {
+    if (timesOutRead) {
+      timesOutRead = false
+      throw new SocketTimeoutException()
+    }
+    remaining match {
+      case Nil           => -1
+      case piece :: rest =>
+        val count = math.min(length, piece.length)
+        System.arraycopy(piece, 0, buffer, offset, count)
+        remaining = if (count == piece.length) rest else piece.drop(count) :: rest
+        count
+    }
   }
+
+  /** Lets the next read fail with a `SocketTimeoutException`. */
+  def timeOutNextRead(): Unit = timesOutRead = true
 
   def write(buffer: Array[Byte], offset: Int, length: Int): Unit = {
     if (interruptsWrite) {

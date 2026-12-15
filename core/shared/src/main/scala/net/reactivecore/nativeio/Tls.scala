@@ -12,7 +12,11 @@ object Tls {
    * `shutdownOutput` is guaranteed with TLS 1.3 only; with TLS 1.2 it may throw a [[TlsException]].
    *
    * Reading throws a [[TlsException]] when the peer ends the stream without announcing it or asks for a renegotiation.
-   * A write that fails or is interrupted makes later writes fail.
+   * A write that fails, is interrupted or runs into its deadline makes later writes fail.
+   *
+   * The deadlines of `connection` also limit the handshake. The returned connection has the same ones: setting a
+   * deadline on one sets it on the other, and may also affect a call that is already running. `shutdownOutput` is
+   * limited like a write.
    *
    * @param connection
    *   the connection to secure; owned by the returned one, and closed when this method throws
@@ -24,6 +28,8 @@ object Tls {
    *   the secured connection
    * @throws TlsException
    *   when the handshake fails or the certificate is rejected
+   * @throws java.net.SocketTimeoutException
+   *   when a deadline of `connection` has passed
    * @throws java.io.IOException
    *   when `connection` fails
    * @throws InterruptedException

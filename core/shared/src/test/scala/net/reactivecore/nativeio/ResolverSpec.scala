@@ -48,7 +48,7 @@ class ResolverSpec extends munit.FunSuite {
     })
     val hanging  = (0 until Resolver.MaxConcurrentLookups).map(i => new Fork(resolver.resolve(s"hanging-$i")))
     awaitCount(started, Resolver.MaxConcurrentLookups)
-    val literals = new Fork(Seq("127.0.0.1", "::1").flatMap(resolver.resolve))
+    val literals = new Fork(Seq("127.0.0.1", "::1").flatMap(resolver.resolve(_)))
     assertEquals(literals.join().toTry.get.map(_.getHostAddress), Seq("127.0.0.1", "0:0:0:0:0:0:0:1"))
     hanging.foreach(_.thread.interrupt())
     release.countDown()

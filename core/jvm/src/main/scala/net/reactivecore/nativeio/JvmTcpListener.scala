@@ -5,6 +5,7 @@ import java.net.InetSocketAddress
 import java.nio.channels.ServerSocketChannel
 
 import scala.annotation.tailrec
+import scala.concurrent.duration.Deadline
 
 import net.reactivecore.nativeio.poll.Interest
 
@@ -15,10 +16,11 @@ private[nativeio] final class JvmTcpListener(channel: ServerSocketChannel, optio
 
   /** Accepts the next connection; skips one whose setup fails, such as one the client already reset. */
   @tailrec
-  def accept(): TcpConnection = {
+  def accept(deadline: Option[Deadline]): TcpConnection = {
+    TcpPlatform.checkUsable(channel, deadline)
     var accepted   = channel.accept()
     while (accepted == null) {
-      TcpPlatform.poller.await(channel, Interest.Read)
+      TcpPlatform.poller.await(channel, Interest.Read, deadline)
       accepted = channel.accept()
     }
     val connection =
@@ -33,7 +35,7 @@ private[nativeio] final class JvmTcpListener(channel: ServerSocketChannel, optio
       }
     connection match {
       case Some(connection) => connection
-      case None             => accept()
+      case None             => accept(deadline)
     }
   }
 

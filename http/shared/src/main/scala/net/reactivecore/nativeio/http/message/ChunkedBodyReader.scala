@@ -1,6 +1,7 @@
 package net.reactivecore.nativeio.http.message
 
 import java.io.IOException
+import java.net.SocketTimeoutException
 
 import sttp.model.StatusCode
 
@@ -9,7 +10,8 @@ import net.reactivecore.nativeio.http.{HttpException, HttpLimits}
 /**
  * Reads chunks, checking and dropping their extensions and the trailers.
  *
- * Reading goes on where it was after an `InterruptedException`, and fails for good after any other exception.
+ * Reading goes on where it was after an `InterruptedException` or a `SocketTimeoutException`, and fails for good after
+ * any other exception.
  */
 private[message] final class ChunkedBodyReader(input: MessageInput, limits: HttpLimits) extends BodyReader {
   import ChunkedBodyReader._
@@ -36,7 +38,9 @@ private[message] final class ChunkedBodyReader(input: MessageInput, limits: Http
       }
       chunk.read(buffer, offset, length)
     } catch {
-      case e: IOException =>
+      case e: SocketTimeoutException =>
+        throw e
+      case e: IOException            =>
         next = Part.Broken
         throw e
     }

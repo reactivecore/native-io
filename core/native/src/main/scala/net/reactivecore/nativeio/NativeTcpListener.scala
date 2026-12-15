@@ -4,6 +4,7 @@ import java.io.IOException
 import java.net.InetSocketAddress
 
 import scala.annotation.tailrec
+import scala.concurrent.duration.Deadline
 import scala.scalanative.posix.errno.{ECONNABORTED, EINTR}
 import scala.scalanative.posix.sys.socket
 import scala.scalanative.posix.unistd
@@ -18,10 +19,10 @@ private[nativeio] final class NativeTcpListener(descriptor: Descriptor, options:
 
   /** Accepts the next connection; skips one whose setup fails, such as one the client already reset. */
   @tailrec
-  def accept(): TcpConnection = {
+  def accept(deadline: Option[Deadline]): TcpConnection = {
     val remote     = new AddressBuffer()
     val accepted   = descriptor
-      .retrying(Interest.Read, "accept", code => code == EINTR || code == ECONNABORTED) { fd =>
+      .retrying(Interest.Read, "accept", deadline, code => code == EINTR || code == ECONNABORTED) { fd =>
         val result = remote.runWithBuffer { (address, length) =>
           socket.accept(fd, address, length)
         }
@@ -40,7 +41,7 @@ private[nativeio] final class NativeTcpListener(descriptor: Descriptor, options:
       }
     connection match {
       case Some(connection) => connection
-      case None             => accept()
+      case None             => accept(deadline)
     }
   }
 

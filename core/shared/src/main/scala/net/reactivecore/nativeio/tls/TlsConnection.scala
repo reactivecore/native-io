@@ -4,8 +4,9 @@ import java.nio.channels.ClosedChannelException
 import java.util.Objects
 import java.util.concurrent.locks.ReentrantLock
 import scala.annotation.tailrec
+import scala.concurrent.duration.Deadline
 
-import net.reactivecore.nativeio.{Connection, TlsException}
+import net.reactivecore.nativeio.{Connection, Deadlines, TlsException}
 
 /**
  * Runs a TLS engine over `connection`.
@@ -24,6 +25,11 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
 
   // Guarded by writeLock
   private var output = OutputState.Open
+
+  def readDeadline: Option[Deadline]                    = connection.readDeadline
+  def readDeadline_=(deadline: Option[Deadline]): Unit  = connection.readDeadline = deadline
+  def writeDeadline: Option[Deadline]                   = connection.writeDeadline
+  def writeDeadline_=(deadline: Option[Deadline]): Unit = connection.writeDeadline = deadline
 
   /** Completes the handshake; runs before any other operation. */
   def handshake(): Unit = {
@@ -47,6 +53,8 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
       0
     } else {
       locked(readLock) {
+        checkOpen()
+        Deadlines.check(readDeadline)
         decrypt(buffer, offset, length)
       }
     }
@@ -54,11 +62,13 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
 
   def write(buffer: Array[Byte], offset: Int, length: Int): Unit = {
     Objects.checkFromIndexSize(offset, length, buffer.length)
-    locked(writeLock) {
-      changeOutput(OutputState.Open) {
-        (offset until offset + length by TlsEngine.MaxRecordSize).foreach { position =>
-          val count = math.min(TlsEngine.MaxRecordSize, offset + length - position)
-          send(_.encrypt(buffer, position, count))
+    if (length > 0) {
+      locked(writeLock) {
+        changeOutput(OutputState.Open) {
+          (offset until offset + length by TlsEngine.MaxRecordSize).foreach { position =>
+            val count = math.min(TlsEngine.MaxRecordSize, offset + length - position)
+            send(_.encrypt(buffer, position, count))
+          }
         }
       }
     }
@@ -115,9 +125,8 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
 
   /** Runs `body`, which sends, and moves the output to `next`; a failure leaves the output broken. */
   private def changeOutput(next: OutputState)(body: => Unit): Unit = {
-    if (engine.synchronized(released)) {
-      throw new ClosedChannelException()
-    }
+    checkOpen()
+    Deadlines.check(writeDeadline)
     output match {
       case OutputState.Open   => ()
       case OutputState.Closed => throw new ClosedChannelException()
@@ -126,6 +135,12 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
     output = OutputState.Broken
     body
     output = next
+  }
+
+  private def checkOpen(): Unit = {
+    if (engine.synchronized(released)) {
+      throw new ClosedChannelException()
+    }
   }
 
   /** Runs `body` with the engine and sends the output; a reader never sees the output of `body` waiting. */

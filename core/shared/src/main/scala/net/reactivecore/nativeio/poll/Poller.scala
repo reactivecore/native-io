@@ -4,6 +4,9 @@ import java.io.IOException
 import java.nio.channels.AsynchronousCloseException
 import java.util.concurrent.locks.LockSupport
 import scala.collection.mutable
+import scala.concurrent.duration.Deadline
+
+import net.reactivecore.nativeio.Deadlines
 
 /**
  * Parks threads until a handle is ready and wakes them from one poller thread.
@@ -22,16 +25,25 @@ private[nativeio] final class Poller[H](backend: PollBackend[H], name: String) {
    *
    * @throws InterruptedException
    *   when the thread is interrupted
+   * @throws java.net.SocketTimeoutException
+   *   when `deadline` passes before
    * @throws java.nio.channels.AsynchronousCloseException
    *   when the handle is closed meanwhile
    */
-  def await(handle: H, interest: Interest): Unit = {
+  def await(handle: H, interest: Interest, deadline: Option[Deadline]): Unit = {
     val waiter = register(handle, interest)
     while (waiter.outcome == Outcome.Pending) {
-      LockSupport.park(this)
+      deadline match {
+        case Some(deadline) => LockSupport.parkNanos(this, deadline.timeLeft.toNanos)
+        case None           => LockSupport.park(this)
+      }
       if (Thread.interrupted()) {
         cancel(handle, waiter)
         throw new InterruptedException()
+      }
+      if (waiter.outcome == Outcome.Pending && Deadlines.passed(deadline)) {
+        cancel(handle, waiter)
+        throw Deadlines.expired()
       }
     }
     waiter.outcome match {

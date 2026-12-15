@@ -1,6 +1,7 @@
 package net.reactivecore.nativeio.http.message
 
 import java.io.{EOFException, IOException}
+import java.net.SocketTimeoutException
 
 import sttp.model.StatusCode
 
@@ -21,15 +22,20 @@ class ChunkedBodyReaderSpec extends munit.FunSuite {
     }
   }
 
-  test("goes on after interrupts at every position") {
-    val source   = new InterruptingReader(new MemoryConnection(chunked.map(_.toString)*))
-    val body     = new ChunkedBodyReader(new MessageInput(source), HttpLimits())
-    val retrying = new ByteReader {
-      def read(buffer: Array[Byte], offset: Int, length: Int): Int = {
-        InterruptingReader.retry(body.read(buffer, offset, length))
+  Seq[(String, () => Exception)](
+    "interrupts" -> (() => new InterruptedException()),
+    "timeouts"   -> (() => new SocketTimeoutException())
+  ).foreach { case (name, interrupt) =>
+    test(s"goes on after $name at every position") {
+      val source   = new InterruptingReader(new MemoryConnection(chunked.map(_.toString)*), interrupt)
+      val body     = new ChunkedBodyReader(new MessageInput(source), HttpLimits())
+      val retrying = new ByteReader {
+        def read(buffer: Array[Byte], offset: Int, length: Int): Int = {
+          InterruptingReader.retry(body.read(buffer, offset, length))
+        }
       }
+      assertEquals(new String(readAll(retrying)), "hello, big world")
     }
-    assertEquals(new String(readAll(retrying)), "hello, big world")
   }
 
   test("fails when the connection ends before the last chunk is complete") {

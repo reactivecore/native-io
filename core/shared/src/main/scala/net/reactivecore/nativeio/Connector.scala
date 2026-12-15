@@ -1,14 +1,16 @@
 package net.reactivecore.nativeio
 
 import java.io.IOException
-import java.net.{InetAddress, InetSocketAddress}
+import java.net.{InetAddress, InetSocketAddress, SocketTimeoutException}
 import scala.annotation.tailrec
+import scala.concurrent.duration.Deadline
 
 /** Opens TCP connections to host names. */
 private[nativeio] object Connector {
 
   def connect(host: String, port: Int, options: ConnectOptions): TcpConnection = {
-    connectFirst(Resolver.default.resolve(host).toList, port, options)
+    val deadline = options.timeout.map(_.fromNow)
+    connectFirst(Resolver.default.resolve(host, deadline).toList, port, options.connection, deadline)
   }
 
   /**
@@ -16,16 +18,24 @@ private[nativeio] object Connector {
    *
    * @throws IOException
    *   when no address accepts: the last failure, with the earlier ones suppressed
+   * @throws SocketTimeoutException
+   *   when `deadline` has passed, with the earlier failures suppressed
    */
-  def connectFirst(addresses: List[InetAddress], port: Int, options: ConnectOptions): TcpConnection = {
-    attempt(addresses, port, options, failures = Nil)
+  def connectFirst(
+      addresses: List[InetAddress],
+      port: Int,
+      options: ConnectionOptions,
+      deadline: Option[Deadline] = None
+  ): TcpConnection = {
+    attempt(addresses, port, options, deadline, failures = Nil)
   }
 
   @tailrec
   private def attempt(
       addresses: List[InetAddress],
       port: Int,
-      options: ConnectOptions,
+      options: ConnectionOptions,
+      deadline: Option[Deadline],
       failures: List[IOException]
   ): TcpConnection = {
     addresses match {
@@ -33,13 +43,15 @@ private[nativeio] object Connector {
       case address :: rest =>
         val result =
           try {
-            Right(TcpPlatform.connect(new InetSocketAddress(address, port), options.connection))
+            Deadlines.check(deadline)
+            Right(TcpPlatform.connect(new InetSocketAddress(address, port), options, deadline))
           } catch {
             case e: IOException => Left(e)
           }
         result match {
-          case Right(connection) => connection
-          case Left(failure)     => attempt(rest, port, options, failure :: failures)
+          case Right(connection)                     => connection
+          case Left(failure: SocketTimeoutException) => throw combined(failure :: failures, port)
+          case Left(failure)                         => attempt(rest, port, options, deadline, failure :: failures)
         }
     }
   }
