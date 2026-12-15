@@ -37,7 +37,7 @@ class HttpServerSpec extends munit.FunSuite {
     }
     withServer(options())(handler) { server =>
       val blocked = new Fork(exchange(server, "/block"))
-      started.await()
+      awaitOpen(started)
       assertEquals(exchange(server, "/"), (StatusCode.Ok, ""))
       release.countDown()
       assertEquals(blocked.join().map(_._1), Right(StatusCode.Ok))
@@ -107,7 +107,7 @@ class HttpServerSpec extends munit.FunSuite {
         }
       }
       val client  = new Fork(Try(exchange(new HttpClientConnection(connect(port.get())), "/")))
-      started.await()
+      awaitOpen(started)
       running.cancel()
       assert(finalized.get)
       TcpListener.bind("127.0.0.1", port.get()).close()

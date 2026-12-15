@@ -56,7 +56,7 @@ class TimeoutSpec extends munit.FunSuite {
     withServer(options(errors).copy(responseTimeout = Some(short)))(handler) { server =>
       Using.resource(connect(server)) { client =>
         writeAll(client, "GET / HTTP/1.1\r\nHost: x\r\n\r\n".getBytes)
-        ended.await()
+        awaitOpen(ended)
         assert(Try(readAll(client)).fold(_.isInstanceOf[IOException], _ => true))
       }
     }

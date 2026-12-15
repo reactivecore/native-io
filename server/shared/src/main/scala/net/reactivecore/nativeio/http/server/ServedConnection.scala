@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicReference
 import scala.annotation.tailrec
 import scala.util.control.NonFatal
 
+import ox.raceResult
 import sttp.model.StatusCode
 
 import net.reactivecore.nativeio.TcpConnection
@@ -73,16 +74,18 @@ private[server] final class ServedConnection(
     }
   }
 
-  /** Lets the handler answer `request`; returns whether the connection can serve another one. */
+  /**
+   * Lets the handler answer `request`, interrupting it when the client disconnects.
+   *
+   * @return
+   *   whether the connection can serve another request
+   * @throws ClientDisconnected
+   *   when the client disconnected before the handler returned
+   */
   private def answer(request: Request): Boolean = {
-    val failure =
-      try {
-        handler.handle(request, new ResponseSender(http, stopping))
-        None
-      } catch {
-        case e: InterruptedException => throw e
-        case NonFatal(e)             => Some(e)
-      }
+    val watcher = new DisconnectWatcher(connection, http)
+    val watched = new Request(request.head, watcher.watched(request.body))
+    val failure = raceResult(handle(watched), watcher.watch())
     failure match {
       case Some(_: SocketTimeoutException) => refuse(StatusCode.RequestTimeout)
       case Some(e)                         => fail(e)
@@ -91,6 +94,17 @@ private[server] final class ServedConnection(
       case None                            => ()
     }
     http.isAnswered
+  }
+
+  /** Runs the handler; returns its failure. */
+  private def handle(request: Request): Option[Throwable] = {
+    try {
+      handler.handle(request, new ResponseSender(http, stopping))
+      None
+    } catch {
+      case e: InterruptedException => throw e
+      case NonFatal(e)             => Some(e)
+    }
   }
 
   /** Reports a failure of the handler and answers with `500` if no response was started. */

@@ -6,7 +6,8 @@ import net.reactivecore.nativeio.http.{BodyWriter, HttpServerConnection, Request
 trait HttpHandler {
 
   /**
-   * Answers one request.
+   * Answers one request. Runs on its own virtual thread, which is interrupted when the client disconnects after the
+   * request body was read to its end, or when the server stops.
    *
    * An exception before the response is sent, or returning without one, answers with `500 Internal Server Error`; an
    * exception after the response has started closes the connection.

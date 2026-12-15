@@ -129,6 +129,9 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   /** Whether a response to the current request can still be started. */
   private[http] def canRespond: Boolean = state == HttpServerConnection.State.AwaitingResponse
 
+  /** Whether the body of the last request was read to its end. */
+  private[http] def isBodyRead: Boolean = body.forall(_.isFinished)
+
   /** Whether the response to the last request is finished. */
   private[http] def isAnswered: Boolean = state == HttpServerConnection.State.AwaitingRequest
 

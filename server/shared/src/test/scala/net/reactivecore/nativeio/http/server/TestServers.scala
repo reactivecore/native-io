@@ -1,11 +1,11 @@
 package net.reactivecore.nativeio.http.server
 
-import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, TimeUnit}
 
 import ox.supervised
 import sttp.model.{Header, Method, StatusCode}
 
-import net.reactivecore.nativeio.TcpConnection
+import net.reactivecore.nativeio.{Fork, TcpConnection}
 import net.reactivecore.nativeio.TestConnections.readAll
 import net.reactivecore.nativeio.http.{HttpClientConnection, RequestHead, ResponseHead}
 
@@ -27,6 +27,13 @@ object TestServers {
   /** Answers every request with `200` and its body. */
   val echo: HttpHandler = (request, response) => {
     response.write(ResponseHead(StatusCode.Ok), readAll(request.body))
+  }
+
+  /** Waits until `latch` is open; fails when it does not open within `Fork.TimeoutMillis`. */
+  def awaitOpen(latch: CountDownLatch): Unit = {
+    if (!latch.await(Fork.TimeoutMillis, TimeUnit.MILLISECONDS)) {
+      throw new AssertionError(s"Not opened within ${Fork.TimeoutMillis} ms")
+    }
   }
 
   /** Connects to `server` without HTTP. */

@@ -42,6 +42,9 @@ private[http] final class RequestBody(body: BodyReader, expectsContinue: Boolean
     }
   }
 
+  /** Whether the body was read to its end. */
+  def isFinished: Boolean = body.isFinished
+
   /** Whether the end of the body can still be reached without asking the client for it. */
   def isReadable: Boolean = !waiting && !failed
 

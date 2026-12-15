@@ -32,7 +32,7 @@ class ShutdownSpec extends munit.FunSuite {
         assertEquals(exchange(new HttpClientConnection(idle), "/")._1, StatusCode.Ok)
         val busy    = use(new HttpClientConnection(connect(server)))
         val running = new Fork(exchange(busy, "/slow"))
-        started.await()
+        awaitOpen(started)
         val stopped = new Fork(server.stop())
         assertEquals(readAll(idle).length, 0)
         intercept[IOException](connect(server))
@@ -57,7 +57,7 @@ class ShutdownSpec extends munit.FunSuite {
     }
     withServer(options().copy(shutdownTimeout = ShortMillis.millis))(handler) { server =>
       val client = new Fork(Try(exchange(server, "/")))
-      started.await()
+      awaitOpen(started)
       server.stop()
       assert(finalized.get)
       assert(client.join().exists(_.isFailure))
