@@ -5,25 +5,26 @@ import sttp.tapir.server.interceptor.{CustomiseInterceptors, Interceptor}
 import sttp.tapir.server.interceptor.log.DefaultServerLog
 
 /**
- * Configures how a [[TapirHandler]] answers requests.
+ * Configures how a [[NativeIoSyncServerInterpreter]] answers requests.
  *
  * @param interceptors
  *   tapir's interceptors, such as logging, error handling, metrics and CORS; the first one runs first
  */
-final case class TapirServerOptions(interceptors: List[Interceptor[Identity]]) {
+final case class NativeIoSyncServerOptions(interceptors: List[Interceptor[Identity]]) {
 
   /** Returns these options with `interceptor` running before the others. */
-  def prependInterceptor(interceptor: Interceptor[Identity]): TapirServerOptions = {
+  def prependInterceptor(interceptor: Interceptor[Identity]): NativeIoSyncServerOptions = {
     copy(interceptors = interceptor :: interceptors)
   }
 
   /** Returns these options with `interceptor` running after the others. */
-  def appendInterceptor(interceptor: Interceptor[Identity]): TapirServerOptions = {
+  def appendInterceptor(interceptor: Interceptor[Identity]): NativeIoSyncServerOptions = {
     copy(interceptors = interceptors :+ interceptor)
   }
 }
 
-object TapirServerOptions {
+/** Default options and tapir's builder for [[NativeIoSyncServerOptions]]. */
+object NativeIoSyncServerOptions {
 
   /** Prints exceptions of the server logic to stderr and logs nothing else. */
   val defaultServerLog: DefaultServerLog[Identity] = DefaultServerLog[Identity](
@@ -38,12 +39,12 @@ object TapirServerOptions {
   )
 
   /** Returns tapir's builder of interceptors, starting from the defaults with [[defaultServerLog]]. */
-  def customiseInterceptors: CustomiseInterceptors[Identity, TapirServerOptions] = {
-    CustomiseInterceptors[Identity, TapirServerOptions](createOptions = customised => {
-      TapirServerOptions(customised.interceptors)
+  def customiseInterceptors: CustomiseInterceptors[Identity, NativeIoSyncServerOptions] = {
+    CustomiseInterceptors[Identity, NativeIoSyncServerOptions](createOptions = customised => {
+      NativeIoSyncServerOptions(customised.interceptors)
     }).serverLog(defaultServerLog)
   }
 
   /** tapir's default interceptors, with [[defaultServerLog]]. */
-  val default: TapirServerOptions = customiseInterceptors.options
+  val default: NativeIoSyncServerOptions = customiseInterceptors.options
 }

@@ -13,11 +13,11 @@ import net.reactivecore.nativeio.http.ResponseHead
 import net.reactivecore.nativeio.http.server.{HttpHandler, ResponseSender}
 
 /** Answers the requests of an HTTP server with tapir endpoints. */
-object TapirHandler {
+object NativeIoSyncServerInterpreter {
 
   /**
    * Returns a handler that answers requests with the first matching endpoint. A request without one gets `404 Not
-   * Found`, unless an interceptor answers it; one whose URI is invalid gets `400 Bad Request`.
+   * Found`, unless an interceptor answers it; one whose URI or `Host` header is invalid gets `400 Bad Request`.
    *
    * @param endpoints
    *   the endpoints, tried in order
@@ -28,7 +28,7 @@ object TapirHandler {
    */
   def apply(
       endpoints: List[ServerEndpoint[Any, Identity]],
-      options: TapirServerOptions = TapirServerOptions.default
+      options: NativeIoSyncServerOptions = NativeIoSyncServerOptions.default
   ): HttpHandler = {
     given MonadError[Identity]                 = IdentityMonad
     given BodyListener[Identity, ResponseBody] = TapirBodyListener
@@ -51,14 +51,20 @@ object TapirHandler {
     }
   }
 
-  /** Sends `result`, declaring the length of its body when known. */
+  /** Sends `result`, declaring the length of its body when known and the status allows a body. */
   private def send(result: ServerResponse[ResponseBody], response: ResponseSender): Unit = {
     val head = ResponseHead(result.code, result.headers)
     result.body match {
       case None       => response.write(head)
       case Some(body) =>
-        val declared = body.length.filter(_ => head.header(HeaderNames.ContentLength).isEmpty)
+        val declared = body.length.filter(_ => declaresLength(head))
         body.write(response.start(head.copy(headers = head.headers ++ declared.map(Header.contentLength))))
     }
+  }
+
+  /** Whether `head` gets a `Content-Length` of its body: it has none yet and its status allows a body. */
+  private def declaresLength(head: ResponseHead): Boolean = {
+    head.header(HeaderNames.ContentLength).isEmpty && head.status != StatusCode.NoContent &&
+    head.status != StatusCode.NotModified
   }
 }

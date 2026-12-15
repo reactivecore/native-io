@@ -31,7 +31,8 @@ class TapirBodySpec extends munit.FunSuite {
       .in(inputStreamBody)
       .out(inputStreamBody)
       .handleSuccess(in => new ByteArrayInputStream(in.readAllBytes().reverse)),
-    endpoint.post.in("small").maxRequestBodyLength(4).in(stringBody).out(stringBody).handleSuccess(identity)
+    endpoint.post.in("small").maxRequestBodyLength(4).in(stringBody).out(stringBody).handleSuccess(identity),
+    endpoint.get.in("unchanged").out(statusCode(StatusCode.NotModified)).out(stringBody).handleSuccess(_ => "")
   )
 
   test("reads and writes text, JSON, bytes, forms and streams") {
@@ -40,24 +41,26 @@ class TapirBodySpec extends munit.FunSuite {
       val json   = send(
         server,
         Method.POST,
-        "/json",
-        Seq(Header("Content-Type", "application/json")),
-        """{"name":"a","count":1}"""
+        target = "/json",
+        headers = Seq(Header("Content-Type", "application/json")),
+        body = """{"name":"a","count":1}"""
       )
       assertEquals(json.body, """{"name":"a","count":2}""")
       assertEquals(json.header("Content-Type"), Some("application/json"))
       assertEquals(send(server, Method.POST, "/bytes", body = "abc").body, "cba")
       val form   = Seq(Header("Content-Type", "application/x-www-form-urlencoded"))
-      assertEquals(send(server, Method.POST, "/form", form, "b=2&a=x%20y").body, "a=x y;b=2")
+      assertEquals(send(server, Method.POST, target = "/form", headers = form, body = "b=2&a=x%20y").body, "a=x y;b=2")
       val stream = send(server, Method.POST, "/stream", body = "stream")
       assertEquals(stream.body, "maerts")
       assertEquals(stream.header("Transfer-Encoding"), Some("chunked"))
     }
   }
 
-  test("declares the length of a body held in memory") {
+  test("declares the length of a body held in memory, unless the status has no body") {
     withEndpoints(endpoints) { server =>
       assertEquals(send(server, Method.POST, "/text", body = "hello").header("Content-Length"), Some("5"))
+      val unchanged = send(server, Method.GET, "/unchanged")
+      assertEquals((unchanged.status, unchanged.header("Content-Length")), (StatusCode.NotModified, None))
     }
   }
 

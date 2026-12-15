@@ -1,6 +1,6 @@
 package net.reactivecore.nativeio.tapir
 
-import java.io.{ByteArrayOutputStream, InputStream}
+import java.io.InputStream
 import java.nio.ByteBuffer
 
 import sttp.capabilities.{StreamMaxLengthExceededException, Streams}
@@ -20,7 +20,7 @@ private[tapir] final class TapirRequestBody extends RequestBody[Identity, NoStre
   def toRaw[R](serverRequest: ServerRequest, bodyType: RawBodyType[R], maxBytes: Option[Long]): RawValue[R] = {
     val body                = serverRequest.underlying.asInstanceOf[Request].body
     def stream: InputStream = new BodyInputStream(body, maxBytes)
-    def bytes: Array[Byte]  = readAll(stream)
+    def bytes: Array[Byte]  = stream.readAllBytes()
     bodyType match {
       case RawBodyType.StringBody(charset)  =>
         RawValue(new String(bytes, RequestBody.requestCharset(serverRequest).getOrElse(charset)))
@@ -36,23 +36,6 @@ private[tapir] final class TapirRequestBody extends RequestBody[Identity, NoStre
   def toStream(serverRequest: ServerRequest, maxBytes: Option[Long]): streams.BinaryStream = {
     throw new UnsupportedOperationException("Streaming bodies are not supported")
   }
-
-  private def readAll(stream: InputStream): Array[Byte] = {
-    val output = new ByteArrayOutputStream()
-    val buffer = new Array[Byte](TapirRequestBody.BufferSize)
-    var count  = stream.read(buffer, 0, buffer.length)
-    while (count >= 0) {
-      output.write(buffer, 0, count)
-      count = stream.read(buffer, 0, buffer.length)
-    }
-    output.toByteArray
-  }
-}
-
-private[tapir] object TapirRequestBody {
-
-  /** Bytes read from a request body at once. */
-  val BufferSize: Int = 8192
 }
 
 /**

@@ -25,11 +25,11 @@ A tapir endpoint on the JVM or Scala Native, with logic in direct style:
 
 ```scala
 import sttp.tapir._
-import net.reactivecore.nativeio.tapir.TapirServer
+import net.reactivecore.nativeio.tapir.NativeIoSyncServer
 
 val hello = endpoint.get.in("hello").in(query[String]("name")).out(stringBody).handleSuccess(name => s"Hello, $name!")
 
-@main def run(): Unit = TapirServer().port(8080).addEndpoint(hello).startAndWait()
+@main def run(): Unit = NativeIoSyncServer().port(8080).addEndpoint(hello).startAndWait()
 ```
 
 `start()` runs the server in the current Ox scope instead; it stops at once when the scope ends.

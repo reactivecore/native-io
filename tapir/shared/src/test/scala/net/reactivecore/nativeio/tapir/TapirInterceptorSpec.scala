@@ -32,8 +32,8 @@ class TapirInterceptorSpec extends munit.FunSuite {
 
   test("answers exceptions of the server logic with 500 and logs them") {
     val logged  = new ConcurrentLinkedQueue[Throwable]()
-    val log     = TapirServerOptions.defaultServerLog.doLogExceptions((_, failure) => logged.add(failure): Unit)
-    val options = TapirServerOptions.customiseInterceptors.serverLog(log).options
+    val log     = NativeIoSyncServerOptions.defaultServerLog.doLogExceptions((_, failure) => logged.add(failure): Unit)
+    val options = NativeIoSyncServerOptions.customiseInterceptors.serverLog(log).options
     withEndpoints(endpoints, options) { server =>
       assertEquals(send(server, Method.GET, "/fail").status, StatusCode.InternalServerError)
     }
@@ -48,7 +48,7 @@ class TapirInterceptorSpec extends munit.FunSuite {
         EndpointMetric[Identity](onResponseBody = Some((_, _) => counter.incrementAndGet(): Unit))
       }
     )
-    val options = TapirServerOptions.customiseInterceptors
+    val options = NativeIoSyncServerOptions.customiseInterceptors
       .metricsInterceptor(new MetricsRequestInterceptor[Identity](List(metric), Nil))
       .options
     withEndpoints(endpoints, options) { server =>
@@ -59,10 +59,11 @@ class TapirInterceptorSpec extends munit.FunSuite {
   }
 
   test("answers CORS preflight requests") {
-    val options = TapirServerOptions.customiseInterceptors.corsInterceptor(CORSInterceptor.default[Identity]).options
+    val options =
+      NativeIoSyncServerOptions.customiseInterceptors.corsInterceptor(CORSInterceptor.default[Identity]).options
     withEndpoints(endpoints, options) { server =>
       val preflight = Seq(Header("Origin", "http://example.com"), Header("Access-Control-Request-Method", "POST"))
-      val reply     = send(server, Method.OPTIONS, "/text", preflight)
+      val reply     = send(server, Method.OPTIONS, target = "/text", headers = preflight)
       assert(reply.status.isSuccess, reply)
       assertEquals(reply.header("Access-Control-Allow-Origin"), Some("*"))
     }
@@ -70,7 +71,17 @@ class TapirInterceptorSpec extends munit.FunSuite {
 
   test("answers a request whose URI is invalid with 400") {
     withEndpoints(endpoints) { server =>
-      assertEquals(send(server, Method.GET, "/count?n=1", Seq(Header("Host", "x:port"))).status, StatusCode.BadRequest)
+      val invalidPort = Seq(Header("Host", "x:port"))
+      assertEquals(send(server, Method.GET, target = "/count?n=1", headers = invalidPort).status, StatusCode.BadRequest)
+    }
+  }
+
+  test("routes on the request target only, whatever the Host header holds") {
+    withEndpoints(endpoints) { server =>
+      val injected = Seq(Header("Host", "x/count?n=1&a="))
+      assertEquals(send(server, Method.GET, target = "/other", headers = injected).status, StatusCode.BadRequest)
+      val empty    = Seq(Header("Host", ""))
+      assertEquals(send(server, Method.GET, target = "/count?n=1", headers = empty).body, "2")
     }
   }
 }

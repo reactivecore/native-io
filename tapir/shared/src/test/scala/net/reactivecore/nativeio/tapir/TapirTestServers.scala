@@ -17,9 +17,9 @@ object TapirTestServers {
   /** Runs `body` with a server for `endpoints` on a free port, which stops gracefully afterwards. */
   def withEndpoints[A](
       endpoints: List[ServerEndpoint[Any, Identity]],
-      options: TapirServerOptions = TapirServerOptions.default
+      options: NativeIoSyncServerOptions = NativeIoSyncServerOptions.default
   )(body: HttpServer => A): A = {
-    TestServers.withServer(TestServers.options())(TapirHandler(endpoints, options))(body)
+    TestServers.withServer(TestServers.options())(NativeIoSyncServerInterpreter(endpoints, options))(body)
   }
 
   /** Sends one request on a new connection, with `Host: localhost` unless `headers` has one; returns the response. */

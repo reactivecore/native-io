@@ -19,33 +19,33 @@ import net.reactivecore.nativeio.http.server.{HttpServer, HttpServerOptions}
  * @param serverOptions
  *   address, limits and timeouts of the HTTP server
  */
-final case class TapirServer(
+final case class NativeIoSyncServer(
     endpoints: Vector[ServerEndpoint[Any, Identity]] = Vector.empty,
-    options: TapirServerOptions = TapirServerOptions.default,
+    options: NativeIoSyncServerOptions = NativeIoSyncServerOptions.default,
     serverOptions: HttpServerOptions = HttpServerOptions()
 ) {
 
   /** Returns this server with `endpoint` added after the others. */
-  def addEndpoint(endpoint: ServerEndpoint[Any, Identity]): TapirServer = addEndpoints(List(endpoint))
+  def addEndpoint(endpoint: ServerEndpoint[Any, Identity]): NativeIoSyncServer = addEndpoints(List(endpoint))
 
   /** Returns this server with `endpoints` added after the others. */
-  def addEndpoints(endpoints: List[ServerEndpoint[Any, Identity]]): TapirServer = {
+  def addEndpoints(endpoints: List[ServerEndpoint[Any, Identity]]): NativeIoSyncServer = {
     copy(endpoints = this.endpoints ++ endpoints)
   }
 
   /** Returns this server with other interceptors. */
-  def options(options: TapirServerOptions): TapirServer = copy(options = options)
+  def options(options: NativeIoSyncServerOptions): NativeIoSyncServer = copy(options = options)
 
   /** Returns this server with the options of its HTTP server changed by `change`. */
-  def modifyServerOptions(change: HttpServerOptions => HttpServerOptions): TapirServer = {
+  def modifyServerOptions(change: HttpServerOptions => HttpServerOptions): NativeIoSyncServer = {
     copy(serverOptions = change(serverOptions))
   }
 
   /** Returns this server listening on `host`, a host name or IP address. */
-  def host(host: String): TapirServer = modifyServerOptions(_.copy(host = host))
+  def host(host: String): NativeIoSyncServer = modifyServerOptions(_.copy(host = host))
 
   /** Returns this server listening on `port`; `0` picks a free one. */
-  def port(port: Int): TapirServer = modifyServerOptions(_.copy(port = port))
+  def port(port: Int): NativeIoSyncServer = modifyServerOptions(_.copy(port = port))
 
   /**
    * Starts the server in the current scope; it stops at once when the scope ends.
@@ -57,7 +57,8 @@ final case class TapirServer(
    * @throws java.net.UnknownHostException
    *   when the host does not resolve
    */
-  def start()(using Ox): HttpServer = HttpServer.start(serverOptions, TapirHandler(endpoints.toList, options))
+  def start()(using Ox): HttpServer =
+    HttpServer.start(serverOptions, NativeIoSyncServerInterpreter(endpoints.toList, options))
 
   /**
    * Starts the server and blocks until the thread is interrupted; then stops it gracefully.

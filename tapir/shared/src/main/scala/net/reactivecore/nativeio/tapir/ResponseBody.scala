@@ -2,7 +2,7 @@ package net.reactivecore.nativeio.tapir
 
 import java.io.InputStream
 import java.nio.charset.Charset
-import scala.util.{Failure, Success, Try}
+import scala.util.{Failure, Success, Try, Using}
 import scala.util.control.NonFatal
 
 import sttp.capabilities.Streams
@@ -42,10 +42,8 @@ private[tapir] object ResponseBody {
   def of(stream: InputStream, limit: Option[Long]): ResponseBody = ResponseBody(
     None,
     writer => {
-      try {
-        copy(stream, limit.getOrElse(Long.MaxValue), writer)
-      } finally {
-        stream.close()
+      Using.resource(stream) { source =>
+        copy(source, limit.getOrElse(Long.MaxValue), writer)
       }
       writer.finish()
     }
@@ -113,7 +111,11 @@ private[tapir] object TapirBodyListener extends BodyListener[Identity, ResponseB
         body.write(writer)
       } catch {
         case NonFatal(e) =>
-          callback(Failure(e))
+          try {
+            callback(Failure(e))
+          } catch {
+            case NonFatal(other) => e.addSuppressed(other)
+          }
           throw e
       }
       callback(Success(()))

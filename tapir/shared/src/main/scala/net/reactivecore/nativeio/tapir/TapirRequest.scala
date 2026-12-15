@@ -42,16 +42,22 @@ private[tapir] final case class TapirRequest(
 
 private[tapir] object TapirRequest {
 
+  /** A `host[:port]` authority, see [[https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2 RFC 3986, 3.2.2]]. */
+  private val Authority = """(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._~%!$&'()*+,;=-]+)(:[0-9]*)?""".r
+
   /**
-   * Returns the request with its URI, made of the `Host` header and the request target.
+   * Returns the request with its URI, made of the `Host` header and the request target; an empty or missing `Host`
+   * stands for the local address.
    *
    * @return
    *   the request, or why its URI is invalid
    */
   def from(connection: ConnectionInfo, request: Request): Either[String, TapirRequest] = {
     val target = request.head.target
-    val host   = request.head.header(HeaderNames.Host).getOrElse(authority(connection.local))
-    val uri    = if (target.startsWith("/")) {
+    val host   = request.head.header(HeaderNames.Host).filter(_.nonEmpty).getOrElse(authority(connection.local))
+    val uri    = if (!Authority.matches(host)) {
+      Left(s"Invalid Host header: $host")
+    } else if (target.startsWith("/")) {
       Uri.parse(s"http://$host$target")
     } else if (target == "*") {
       Uri.parse(s"http://$host")
