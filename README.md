@@ -15,13 +15,29 @@ sbt cross projects, each with `shared`, `jvm` and `native` directories as needed
 | `core` | Connections, listener, TLS client | `net.reactivecore.nativeio` |
 | `http` | HTTP/1.1 for servers and clients | `net.reactivecore.nativeio.http` |
 | `server` | HTTP server on Ox | `net.reactivecore.nativeio.http.server` |
+| `tapir` | Server for tapir endpoints | `net.reactivecore.nativeio.tapir` |
 
 Design decisions are recorded in [docs/adr](docs/adr).
 
+## Example
+
+A tapir endpoint on the JVM or Scala Native, with logic in direct style:
+
+```scala
+import sttp.tapir._
+import net.reactivecore.nativeio.tapir.TapirServer
+
+val hello = endpoint.get.in("hello").in(query[String]("name")).out(stringBody).handleSuccess(name => s"Hello, $name!")
+
+@main def run(): Unit = TapirServer().port(8080).addEndpoint(hello).startAndWait()
+```
+
+`start()` runs the server in the current Ox scope instead; it stops at once when the scope ends.
+
 ## Build and test
 
-Needs a JDK and sbt 2, for Scala Native also clang, and on Linux the OpenSSL 3 development files. The TLS tests run the
-`openssl` command.
+Needs a JDK and sbt 2, for Scala Native also clang, on Linux the OpenSSL 3 development files, and for the `tapir` module
+libidn2 (`libidn2-dev` on Linux, `brew install libidn2` on macOS). The TLS tests run the `openssl` command.
 
 ```bash
 sbt test                 # JVM and Native

@@ -6,6 +6,7 @@ import sttp.model.{Header, Method, StatusCode}
 import sttp.shared.Identity
 import sttp.tapir.server.ServerEndpoint
 
+import net.reactivecore.nativeio.TcpConnection
 import net.reactivecore.nativeio.TestConnections.readAll
 import net.reactivecore.nativeio.http.{HttpClientConnection, RequestHead}
 import net.reactivecore.nativeio.http.server.{HttpServer, TestServers}
@@ -29,7 +30,12 @@ object TapirTestServers {
       headers: Seq[Header] = Nil,
       body: String = ""
   ): Reply = {
-    Using.resource(new HttpClientConnection(TestServers.connect(server))) { http =>
+    send(TestServers.connect(server), method, target, headers, body)
+  }
+
+  /** Sends one request on `connection`, as `send` does for a server, and closes it afterwards. */
+  def send(connection: TcpConnection, method: Method, target: String, headers: Seq[Header], body: String): Reply = {
+    Using.resource(new HttpClientConnection(connection)) { http =>
       val host     = if (headers.exists(_.is("Host"))) Nil else Seq(Header("Host", "localhost"))
       http.writeRequest(RequestHead(method, target, host ++ headers), body.getBytes("UTF-8"))
       val response = http.readResponse()
