@@ -2,20 +2,31 @@ package net.reactivecore.nativeio.tapir
 
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.nio.file.{Files, StandardCopyOption}
+import scala.util.Using
+import scala.util.control.NonFatal
 
 import ox.Chunk
 import ox.flow.Flow
 import sttp.capabilities.StreamMaxLengthExceededException
 import sttp.shared.Identity
-import sttp.tapir.{InputStreamRange, RawBodyType}
+import sttp.tapir.{FileRange, InputStreamRange, RawBodyType, TapirFile}
 import sttp.tapir.model.ServerRequest
 import sttp.tapir.server.interpreter.{RawValue, RequestBody}
 
 import net.reactivecore.nativeio.ByteReader
 import net.reactivecore.nativeio.http.Request
 
-/** Reads request bodies for tapir: as text, bytes, streams or flows; files and multipart are not supported yet. */
-private[tapir] final class TapirRequestBody extends RequestBody[Identity, OxStreams] {
+/**
+ * Reads request bodies for tapir: as text, bytes, streams, flows or files; multipart is not supported yet.
+ *
+ * @param createFile
+ *   creates the file a file body is written to
+ * @param deleteFile
+ *   deletes such a file when writing it fails
+ */
+private[tapir] final class TapirRequestBody(createFile: ServerRequest => TapirFile, deleteFile: TapirFile => Unit)
+    extends RequestBody[Identity, OxStreams] {
   val streams: OxStreams = OxStreams
 
   def toRaw[R](serverRequest: ServerRequest, bodyType: RawBodyType[R], maxBytes: Option[Long]): RawValue[R] = {
@@ -28,7 +39,16 @@ private[tapir] final class TapirRequestBody extends RequestBody[Identity, OxStre
       case RawBodyType.ByteBufferBody       => RawValue(ByteBuffer.wrap(bytes))
       case RawBodyType.InputStreamBody      => RawValue(stream)
       case RawBodyType.InputStreamRangeBody => RawValue(InputStreamRange(() => stream))
-      case RawBodyType.FileBody             => throw new UnsupportedOperationException("File bodies are not supported")
+      case RawBodyType.FileBody             =>
+        val file = createFile(serverRequest)
+        try {
+          Using.resource(stream)(Files.copy(_, file.toPath, StandardCopyOption.REPLACE_EXISTING))
+        } catch {
+          case NonFatal(e) =>
+            deleteFile(file)
+            throw e
+        }
+        RawValue(FileRange(file), Seq(FileRange(file)))
       case _: RawBodyType.MultipartBody     => throw new UnsupportedOperationException("Multipart bodies are not supported")
     }
   }

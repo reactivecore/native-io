@@ -1,6 +1,6 @@
 package net.reactivecore.nativeio.tapir
 
-import java.io.InputStream
+import java.io.{EOFException, FileInputStream, InputStream}
 import java.nio.charset.Charset
 import scala.util.{Failure, Success, Try, Using}
 import scala.util.control.NonFatal
@@ -9,7 +9,7 @@ import ox.Chunk
 import ox.flow.Flow
 import sttp.model.{HasHeaders, Header, HeaderNames, StatusCode}
 import sttp.shared.Identity
-import sttp.tapir.{CodecFormat, RawBodyType, WebSocketBodyOutput}
+import sttp.tapir.{CodecFormat, RangeValue, RawBodyType, WebSocketBodyOutput}
 import sttp.tapir.server.interpreter.{BodyListener, ToResponseBody}
 
 import net.reactivecore.nativeio.http.{BodyWriter, ResponseHead}
@@ -36,6 +36,27 @@ private[tapir] object ResponseBody {
     Using.resource(stream) { source =>
       copy(source, limit.getOrElse(Long.MaxValue), writer)
     }
+  }
+
+  /**
+   * Returns a streamed body of the bytes in `range` of what `open` returns; opened when sent, before the head.
+   *
+   * @throws java.io.EOFException
+   *   when sent and the stream ends before the start of `range`
+   */
+  def of(open: () => InputStream, range: Option[RangeValue]): ResponseBody = {
+    val bounds = range.flatMap(_.startAndEnd)
+    ResponseBody((head, sender) => {
+      val stream = open()
+      try {
+        skipFully(stream, bounds.fold(0L)(_._1))
+      } catch {
+        case NonFatal(e) =>
+          stream.close()
+          throw e
+      }
+      of(stream, bounds.map { case (start, end) => end - start }).send(head, sender)
+    })
   }
 
   /** Returns a streamed body that runs `flow` and sends each chunk to the client as it is emitted. */
@@ -66,6 +87,20 @@ private[tapir] object ResponseBody {
     head.status != StatusCode.NotModified
   }
 
+  private def skipFully(stream: InputStream, count: Long): Unit = {
+    var left = count
+    while (left > 0) {
+      val skipped = stream.skip(left)
+      if (skipped > 0) {
+        left -= skipped
+      } else if (stream.read() >= 0) {
+        left -= 1
+      } else {
+        throw new EOFException(s"The stream ended $left bytes before the start of the range")
+      }
+    }
+  }
+
   private def copy(stream: InputStream, limit: Long, writer: BodyWriter): Unit = {
     val buffer = new Array[Byte](BufferSize)
     var left   = limit
@@ -80,7 +115,7 @@ private[tapir] object ResponseBody {
   }
 }
 
-/** Turns tapir's response values into [[ResponseBody]]; files, multipart and WebSockets are not supported yet. */
+/** Turns tapir's response values into [[ResponseBody]]; multipart and WebSockets are not supported yet. */
 private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBody, OxStreams] {
   val streams: OxStreams = OxStreams
 
@@ -94,10 +129,8 @@ private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBo
         source.get(bytes)
         ResponseBody.of(bytes)
       case RawBodyType.InputStreamBody      => ResponseBody.of(value, None)
-      case RawBodyType.InputStreamRangeBody =>
-        val length = value.range.flatMap(_.startAndEnd).map { case (start, end) => end - start }
-        ResponseBody.of(value.inputStreamFromRangeStart(), length)
-      case RawBodyType.FileBody             => throw new UnsupportedOperationException("File bodies are not supported")
+      case RawBodyType.InputStreamRangeBody => ResponseBody.of(value.inputStream, value.range)
+      case RawBodyType.FileBody             => ResponseBody.of(() => new FileInputStream(value.file), value.range)
       case _: RawBodyType.MultipartBody     => throw new UnsupportedOperationException("Multipart bodies are not supported")
     }
   }

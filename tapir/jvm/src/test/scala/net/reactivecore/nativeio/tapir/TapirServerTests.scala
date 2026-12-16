@@ -17,8 +17,8 @@ import sttp.tapir.tests.Port
 import net.reactivecore.nativeio.http.server.{HttpHandler, HttpServer, HttpServerOptions}
 
 /**
- * tapir's shared server tests, run against [[NativeIoSyncServer]]. Not run: files, also in basic tests, multipart and
- * static content (not supported yet), WebSockets (#13).
+ * tapir's shared server tests, run against [[NativeIoSyncServer]]. Not run: multipart (not supported yet), WebSockets
+ * (#13).
  */
 class TapirServerTests extends AsyncFunSuite with BeforeAndAfterAll {
   private given MonadError[Identity] = IdentityMonad
@@ -29,19 +29,10 @@ class TapirServerTests extends AsyncFunSuite with BeforeAndAfterAll {
     val interpreter      = new TestInterpreter()
     val createServerTest = new DefaultCreateServerTest(backend, interpreter)
     val tests            =
-      new AllServerTests(
-        createServerTest,
-        interpreter,
-        backend,
-        file = false,
-        multipart = false,
-        staticContent = false
-      ).tests() ++ new ServerStreamingTests(createServerTest).tests(OxStreams)(_.runDrain())
-    tests.filterNot(_.name.startsWith(FileEndpoint)).foreach(t => test(t.name)(t.f()))
+      new AllServerTests(createServerTest, interpreter, backend, multipart = false).tests() ++
+        new ServerStreamingTests(createServerTest).tests(OxStreams)(_.runDrain())
+    tests.foreach(t => test(t.name)(t.f()))
   }
-
-  /** The start of the names of basic tests with file bodies. */
-  private def FileEndpoint: String = "Endpoint[echo file]"
 
   override protected def afterAll(): Unit = {
     stopBackend.unsafeRunSync()
