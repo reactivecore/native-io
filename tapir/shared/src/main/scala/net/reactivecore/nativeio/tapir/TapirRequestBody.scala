@@ -3,23 +3,23 @@ package net.reactivecore.nativeio.tapir
 import java.io.InputStream
 import java.nio.ByteBuffer
 
-import sttp.capabilities.{StreamMaxLengthExceededException, Streams}
+import ox.Chunk
+import ox.flow.Flow
+import sttp.capabilities.StreamMaxLengthExceededException
 import sttp.shared.Identity
 import sttp.tapir.{InputStreamRange, RawBodyType}
-import sttp.tapir.capabilities.NoStreams
 import sttp.tapir.model.ServerRequest
 import sttp.tapir.server.interpreter.{RawValue, RequestBody}
 
 import net.reactivecore.nativeio.ByteReader
 import net.reactivecore.nativeio.http.Request
 
-/** Reads request bodies for tapir: as text, bytes or streams; files and multipart are not supported yet. */
-private[tapir] final class TapirRequestBody extends RequestBody[Identity, NoStreams] {
-  val streams: Streams[NoStreams] = NoStreams
+/** Reads request bodies for tapir: as text, bytes, streams or flows; files and multipart are not supported yet. */
+private[tapir] final class TapirRequestBody extends RequestBody[Identity, OxStreams] {
+  val streams: OxStreams = OxStreams
 
   def toRaw[R](serverRequest: ServerRequest, bodyType: RawBodyType[R], maxBytes: Option[Long]): RawValue[R] = {
-    val body                = serverRequest.underlying.asInstanceOf[Request].body
-    def stream: InputStream = new BodyInputStream(body, maxBytes)
+    def stream: InputStream = TapirRequestBody.stream(serverRequest, maxBytes)
     def bytes: Array[Byte]  = stream.readAllBytes()
     bodyType match {
       case RawBodyType.StringBody(charset)  =>
@@ -33,8 +33,16 @@ private[tapir] final class TapirRequestBody extends RequestBody[Identity, NoStre
     }
   }
 
-  def toStream(serverRequest: ServerRequest, maxBytes: Option[Long]): streams.BinaryStream = {
-    throw new UnsupportedOperationException("Streaming bodies are not supported")
+  def toStream(serverRequest: ServerRequest, maxBytes: Option[Long]): Flow[Chunk[Byte]] = {
+    Flow.fromInputStream(TapirRequestBody.stream(serverRequest, maxBytes))
+  }
+}
+
+private[tapir] object TapirRequestBody {
+
+  /** Returns the body of `serverRequest` as a stream of at most `maxBytes`. */
+  private def stream(serverRequest: ServerRequest, maxBytes: Option[Long]): InputStream = {
+    new BodyInputStream(serverRequest.underlying.asInstanceOf[Request].body, maxBytes)
   }
 }
 

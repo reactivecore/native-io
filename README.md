@@ -34,6 +34,8 @@ val hello = endpoint.get.in("hello").in(query[String]("name")).out(stringBody).h
 
 `start()` runs the server in the current Ox scope instead; it stops at once when the scope ends.
 
+Streaming bodies are Ox flows: `streamBinaryBody(OxStreams)(…)`, and `serverSentEventsBody` for server-sent events.
+
 ## Build and test
 
 Needs a JDK and sbt 2, for Scala Native also clang, on Linux the OpenSSL 3 development files, and for the `tapir` module

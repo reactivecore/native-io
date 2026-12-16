@@ -5,11 +5,11 @@ import java.nio.charset.Charset
 import scala.util.{Failure, Success, Try, Using}
 import scala.util.control.NonFatal
 
-import sttp.capabilities.Streams
+import ox.Chunk
+import ox.flow.Flow
 import sttp.model.HasHeaders
 import sttp.shared.Identity
 import sttp.tapir.{CodecFormat, RawBodyType, WebSocketBodyOutput}
-import sttp.tapir.capabilities.NoStreams
 import sttp.tapir.server.interpreter.{BodyListener, ToResponseBody}
 
 import net.reactivecore.nativeio.http.BodyWriter
@@ -49,6 +49,19 @@ private[tapir] object ResponseBody {
     }
   )
 
+  /** Returns a body that runs `flow` and sends each chunk to the client as it is emitted. */
+  def of(flow: Flow[Chunk[Byte]]): ResponseBody = ResponseBody(
+    None,
+    writer => {
+      flow.runForeach(chunk => {
+        val bytes = chunk.toArray
+        writer.write(bytes, 0, bytes.length)
+        writer.flush()
+      })
+      writer.finish()
+    }
+  )
+
   private def copy(stream: InputStream, limit: Long, writer: BodyWriter): Unit = {
     val buffer = new Array[Byte](BufferSize)
     var left   = limit
@@ -63,9 +76,9 @@ private[tapir] object ResponseBody {
   }
 }
 
-/** Turns tapir's raw response values into [[ResponseBody]]; files and multipart are not supported yet. */
-private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBody, NoStreams] {
-  val streams: Streams[NoStreams] = NoStreams
+/** Turns tapir's response values into [[ResponseBody]]; files, multipart and WebSockets are not supported yet. */
+private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBody, OxStreams] {
+  val streams: OxStreams = OxStreams
 
   def fromRawValue[R](value: R, headers: HasHeaders, format: CodecFormat, bodyType: RawBodyType[R]): ResponseBody = {
     bodyType match {
@@ -86,17 +99,17 @@ private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBo
   }
 
   def fromStreamValue(
-      value: streams.BinaryStream,
+      value: Flow[Chunk[Byte]],
       headers: HasHeaders,
       format: CodecFormat,
       charset: Option[Charset]
   ): ResponseBody = {
-    throw new UnsupportedOperationException("Streaming bodies are not supported")
+    ResponseBody.of(value)
   }
 
   def fromWebSocketPipe[REQ, RESP](
       pipe: streams.Pipe[REQ, RESP],
-      output: WebSocketBodyOutput[streams.Pipe[REQ, RESP], REQ, RESP, ?, NoStreams]
+      output: WebSocketBodyOutput[streams.Pipe[REQ, RESP], REQ, RESP, ?, OxStreams]
   ): ResponseBody = {
     throw new UnsupportedOperationException("WebSockets are not supported")
   }
