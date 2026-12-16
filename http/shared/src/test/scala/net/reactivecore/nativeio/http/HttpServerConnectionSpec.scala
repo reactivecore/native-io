@@ -94,6 +94,19 @@ class HttpServerConnectionSpec extends munit.FunSuite {
     assert(http.readRequest().isDefined)
   }
 
+  test("sends 100 Continue before a streamed response, whose body can still be read") {
+    val connection = new MemoryConnection(post.replace("\r\n\r\n", "\r\nExpect: 100-continue\r\n\r\n") + get)
+    val http       = new HttpServerConnection(connection)
+    val request    = http.readRequest().get
+    val writer     = http.startResponse(ok)
+    assertEquals(connection.written, "HTTP/1.1 100 \r\n\r\n")
+    writeAll(writer, readAll(request.body))
+    writer.finish()
+    val response   = "HTTP/1.1 200 \r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+    assertEquals(connection.written, "HTTP/1.1 100 \r\n\r\n" + response)
+    assert(http.readRequest().isDefined)
+  }
+
   test("closes when the body was never asked for") {
     val text = post.replace("\r\n\r\n", "\r\nExpect: 100-continue\r\n\r\n")
     assertEquals(

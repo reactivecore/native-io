@@ -11,7 +11,7 @@ import net.reactivecore.nativeio.ByteReader
  * @param expectsContinue
  *   whether the client waits for `100 Continue` before it sends the body
  * @param sendContinue
- *   sends `100 Continue`; runs at most once, before the first read
+ *   sends `100 Continue`; runs at most once, before the first read or a streamed response
  */
 private[http] final class RequestBody(body: BodyReader, expectsContinue: Boolean, sendContinue: () => Unit)
     extends ByteReader {
@@ -28,9 +28,8 @@ private[http] final class RequestBody(body: BodyReader, expectsContinue: Boolean
       throw new IllegalStateException("The response was started without asking the client for the body")
     }
     try {
-      if (waiting && length > 0) {
-        waiting = false
-        sendContinue()
+      if (length > 0) {
+        continueIfWaiting()
       }
       body.read(buffer, offset, length)
     } catch {
@@ -50,6 +49,14 @@ private[http] final class RequestBody(body: BodyReader, expectsContinue: Boolean
 
   /** Refuses further reads if the client still waits for `100 Continue`. */
   def abandonIfWaiting(): Unit = abandoned = waiting
+
+  /** Sends `100 Continue` if the client still waits for it. */
+  def continueIfWaiting(): Unit = {
+    if (waiting) {
+      waiting = false
+      sendContinue()
+    }
+  }
 
   /**
    * Reads up to `limit` remaining bytes; returns whether the body ended within them.

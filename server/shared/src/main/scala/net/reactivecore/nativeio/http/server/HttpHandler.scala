@@ -53,7 +53,8 @@ trait ResponseSender {
 
   /**
    * Starts a response whose body is written piece by piece. Without a `Content-Length` in `head`, the body is sent
-   * chunked, or until the end of the connection to a client with HTTP/1.0.
+   * chunked, or until the end of the connection to a client with HTTP/1.0. A client waiting for `100 Continue` gets it
+   * first; the request body stays readable while the response is written.
    *
    * @param head
    *   status and headers
