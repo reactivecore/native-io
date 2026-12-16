@@ -15,7 +15,7 @@ class ResponseBodySpec extends munit.FunSuite {
       override def read(): Int   = throw new IOException("read")
       override def close(): Unit = throw new IOException("close")
     }
-    val failure = intercept[IOException](ResponseBody.of(stream, None).send(ok, UnusedSender))
+    val failure = intercept[IOException](ResponseBody.of(RawContent(() => stream, None)).send(ok, UnusedSender))
     assertEquals(failure.getMessage, "read")
     assertEquals(failure.getSuppressed.map(_.getMessage).toList, List("close"))
   }
