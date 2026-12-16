@@ -39,6 +39,15 @@ Accepted.
     gracefully before ending the scope.
 - Decision: a scope on a thread of its own, as tapir's Netty server stops gracefully as well.
 
+### 4. When are the chunks of a streaming response body flushed?
+
+- Options:
+  - After each chunk of the flow: server-sent events and other live output reach the client at once, at the cost of a
+    write per chunk.
+  - When the write buffer is full: fewer writes, but a slow flow holds its output back.
+  - Per endpoint, chosen by the user: both, but an option tapir's other servers do not have.
+- Decision: after each chunk, as tapir's Netty server does; a flow that wants fewer writes emits larger chunks.
+
 ## Consequences
 
 - Streaming bodies fit the same response type.

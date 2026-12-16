@@ -52,6 +52,16 @@ Accepted.
   - Writing to a `BodyWriter`: fits any output.
 - Decision: a `BodyWriter`.
 
+### 6. What happens to a request body whose client waits for `100 Continue` when the response starts?
+
+- Options:
+  - Always give the body up and close the connection: simple, but a streamed response that reads the body while it
+    is written, such as an echo, never gets it.
+  - Always send `100 Continue` first: the body stays readable, but the client sends a body nobody asked for.
+  - Give it up for a complete response, send `100 Continue` first for a streamed one: a complete response cannot
+    read the body any more, a streamed one may.
+- Decision: by the kind of response, as tapir expects of its servers.
+
 ## Consequences
 
 - Some peers that browsers or curl tolerate are refused, for example servers with an empty line before the status line.

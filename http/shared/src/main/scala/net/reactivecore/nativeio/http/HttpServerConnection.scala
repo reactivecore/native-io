@@ -110,14 +110,15 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
     val declared = Framing.declaredLength(head)
     val dropped  = BodyLength.isBodiless(method, head.status)
     require(dropped || declared.forall(_ == body.length), "Content-Length differs from the length of the body")
-    val writer   = start(head, BodyLength.Fixed(body.length))
+    val writer   = start(head, BodyLength.Fixed(body.length), streamed = false)
     writer.write(body, 0, body.length)
     writer.finish()
   }
 
   /**
    * Starts a response whose body is written piece by piece. Without a `Content-Length` in `head`, the body is sent
-   * chunked, or until the end of the connection to a client with HTTP/1.0.
+   * chunked, or until the end of the connection to a client with HTTP/1.0. A client waiting for `100 Continue` gets it
+   * first; the request body stays readable while the response is written.
    *
    * @param head
    *   status and headers
@@ -131,7 +132,7 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   def startResponse(head: ResponseHead): BodyWriter = {
     val chunks     = version == HttpVersion.Http11 && head.version == HttpVersion.Http11
     val undeclared = if (chunks) BodyLength.Chunked else BodyLength.UntilEnd
-    start(head, Framing.declaredLength(head).fold(undeclared)(BodyLength.Fixed(_)))
+    start(head, Framing.declaredLength(head).fold(undeclared)(BodyLength.Fixed(_)), streamed = true)
   }
 
   /** Lets the next response end the connection with `Connection: close`, whatever the request asks for. */
@@ -151,10 +152,14 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
     new Request(head, requestBody)
   }
 
-  private def start(head: ResponseHead, length: BodyLength): BodyWriter = {
+  /** Sends `head`; a `streamed` response asks a waiting client for the request body first, others give it up. */
+  private def start(head: ResponseHead, length: BodyLength, streamed: Boolean): BodyWriter = {
     checkState(current == State.AwaitingResponse, "There is no request to answer")
     require(!head.status.isInformational, "Interim responses are not supported")
     require(!BodyLength.startsTunnel(method, head.status), "Tunnels are not supported")
+    if (streamed) {
+      body.foreach(_.continueIfWaiting())
+    }
     val bodyLength = if (BodyLength.isBodiless(method, head.status)) None else Some(length)
     val keeps      =
       keepsConnection && !closing && body.forall(_.isReadable) && Framing.keepsConnection(head, head.version)

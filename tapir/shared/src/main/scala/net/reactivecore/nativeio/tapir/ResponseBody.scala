@@ -5,49 +5,66 @@ import java.nio.charset.Charset
 import scala.util.{Failure, Success, Try, Using}
 import scala.util.control.NonFatal
 
-import sttp.capabilities.Streams
-import sttp.model.HasHeaders
+import ox.Chunk
+import ox.flow.Flow
+import sttp.model.{HasHeaders, Header, HeaderNames, StatusCode}
 import sttp.shared.Identity
 import sttp.tapir.{CodecFormat, RawBodyType, WebSocketBodyOutput}
-import sttp.tapir.capabilities.NoStreams
 import sttp.tapir.server.interpreter.{BodyListener, ToResponseBody}
 
-import net.reactivecore.nativeio.http.BodyWriter
+import net.reactivecore.nativeio.http.{BodyWriter, ResponseHead}
+import net.reactivecore.nativeio.http.server.ResponseSender
 
 /**
  * The body of a response.
  *
- * @param length
- *   its length, when known before writing
- * @param write
- *   writes the body and finishes the writer
+ * @param send
+ *   sends the complete response with the given head
  */
-private[tapir] final case class ResponseBody(length: Option[Long], write: BodyWriter => Unit)
+private[tapir] final case class ResponseBody(send: (ResponseHead, ResponseSender) => Unit)
 
 private[tapir] object ResponseBody {
 
   /** Bytes copied from a stream at once. */
   val BufferSize: Int = 8192
 
-  /** Returns a body of `bytes`. */
-  def of(bytes: Array[Byte]): ResponseBody = ResponseBody(
-    Some(bytes.length.toLong),
-    writer => {
-      writer.write(bytes, 0, bytes.length)
-      writer.finish()
-    }
-  )
+  /** Returns a body of `bytes`, sent as a complete response. */
+  def of(bytes: Array[Byte]): ResponseBody = ResponseBody((head, sender) => sender.write(head, bytes))
 
-  /** Returns a body that copies `stream`, at most `limit` bytes, and closes it. */
-  def of(stream: InputStream, limit: Option[Long]): ResponseBody = ResponseBody(
-    None,
-    writer => {
-      Using.resource(stream) { source =>
-        copy(source, limit.getOrElse(Long.MaxValue), writer)
-      }
-      writer.finish()
+  /** Returns a streamed body that copies `stream`, at most `limit` bytes, and closes it. */
+  def of(stream: InputStream, limit: Option[Long]): ResponseBody = streamed(limit) { writer =>
+    Using.resource(stream) { source =>
+      copy(source, limit.getOrElse(Long.MaxValue), writer)
     }
-  )
+  }
+
+  /** Returns a streamed body that runs `flow` and sends each chunk to the client as it is emitted. */
+  def of(flow: Flow[Chunk[Byte]]): ResponseBody = streamed(None) { writer =>
+    flow.runForeach(chunk => {
+      val bytes = chunk.toArray
+      writer.write(bytes, 0, bytes.length)
+      writer.flush()
+    })
+  }
+
+  /**
+   * Returns a body written piece by piece by `write`, which may still read the request body; `length` is declared when
+   * known and the status allows a body.
+   */
+  private def streamed(length: Option[Long])(write: BodyWriter => Unit): ResponseBody = {
+    ResponseBody((head, sender) => {
+      val declared = length.filter(_ => declaresLength(head)).map(Header.contentLength)
+      val writer   = sender.start(head.copy(headers = head.headers ++ declared))
+      write(writer)
+      writer.finish()
+    })
+  }
+
+  /** Whether `head` gets a `Content-Length` of its body: it has none yet and its status allows a body. */
+  private def declaresLength(head: ResponseHead): Boolean = {
+    head.header(HeaderNames.ContentLength).isEmpty && head.status != StatusCode.NoContent &&
+    head.status != StatusCode.NotModified
+  }
 
   private def copy(stream: InputStream, limit: Long, writer: BodyWriter): Unit = {
     val buffer = new Array[Byte](BufferSize)
@@ -63,9 +80,9 @@ private[tapir] object ResponseBody {
   }
 }
 
-/** Turns tapir's raw response values into [[ResponseBody]]; files and multipart are not supported yet. */
-private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBody, NoStreams] {
-  val streams: Streams[NoStreams] = NoStreams
+/** Turns tapir's response values into [[ResponseBody]]; files, multipart and WebSockets are not supported yet. */
+private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBody, OxStreams] {
+  val streams: OxStreams = OxStreams
 
   def fromRawValue[R](value: R, headers: HasHeaders, format: CodecFormat, bodyType: RawBodyType[R]): ResponseBody = {
     bodyType match {
@@ -86,17 +103,17 @@ private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBo
   }
 
   def fromStreamValue(
-      value: streams.BinaryStream,
+      value: Flow[Chunk[Byte]],
       headers: HasHeaders,
       format: CodecFormat,
       charset: Option[Charset]
   ): ResponseBody = {
-    throw new UnsupportedOperationException("Streaming bodies are not supported")
+    ResponseBody.of(value)
   }
 
   def fromWebSocketPipe[REQ, RESP](
       pipe: streams.Pipe[REQ, RESP],
-      output: WebSocketBodyOutput[streams.Pipe[REQ, RESP], REQ, RESP, ?, NoStreams]
+      output: WebSocketBodyOutput[streams.Pipe[REQ, RESP], REQ, RESP, ?, OxStreams]
   ): ResponseBody = {
     throw new UnsupportedOperationException("WebSockets are not supported")
   }
@@ -106,9 +123,9 @@ private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBo
 private[tapir] object TapirBodyListener extends BodyListener[Identity, ResponseBody] {
 
   def onComplete(body: ResponseBody)(callback: Try[Unit] => Unit): ResponseBody = {
-    body.copy(write = writer => {
+    ResponseBody((head, sender) => {
       try {
-        body.write(writer)
+        body.send(head, sender)
       } catch {
         case NonFatal(e) =>
           try {

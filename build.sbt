@@ -73,7 +73,8 @@ lazy val tapir = crossProject(JVMPlatform, NativePlatform)
     )
   )
   .jvmSettings(
-    Test / fork := true
+    Test / fork                                          := true,
+    libraryDependencies += "com.softwaremill.sttp.tapir" %% "tapir-server-tests" % "1.14.3" % Test
   )
 
 addCommandAlias("lint", "scalafmtAll; scalafmtSbt")

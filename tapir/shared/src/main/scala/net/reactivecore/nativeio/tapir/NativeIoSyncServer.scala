@@ -20,16 +20,16 @@ import net.reactivecore.nativeio.http.server.{HttpServer, HttpServerOptions}
  *   address, limits and timeouts of the HTTP server
  */
 final case class NativeIoSyncServer(
-    endpoints: Vector[ServerEndpoint[Any, Identity]] = Vector.empty,
+    endpoints: Vector[ServerEndpoint[OxStreams, Identity]] = Vector.empty,
     options: NativeIoSyncServerOptions = NativeIoSyncServerOptions.default,
     serverOptions: HttpServerOptions = HttpServerOptions()
 ) {
 
   /** Returns this server with `endpoint` added after the others. */
-  def addEndpoint(endpoint: ServerEndpoint[Any, Identity]): NativeIoSyncServer = addEndpoints(List(endpoint))
+  def addEndpoint(endpoint: ServerEndpoint[OxStreams, Identity]): NativeIoSyncServer = addEndpoints(List(endpoint))
 
   /** Returns this server with `endpoints` added after the others. */
-  def addEndpoints(endpoints: List[ServerEndpoint[Any, Identity]]): NativeIoSyncServer = {
+  def addEndpoints(endpoints: List[ServerEndpoint[OxStreams, Identity]]): NativeIoSyncServer = {
     copy(endpoints = this.endpoints ++ endpoints)
   }
 

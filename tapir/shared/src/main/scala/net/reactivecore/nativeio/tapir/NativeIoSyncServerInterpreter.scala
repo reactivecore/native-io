@@ -1,9 +1,8 @@
 package net.reactivecore.nativeio.tapir
 
-import sttp.model.{Header, HeaderNames, StatusCode}
+import sttp.model.{HeaderNames, StatusCode}
 import sttp.monad.{IdentityMonad, MonadError}
 import sttp.shared.Identity
-import sttp.tapir.capabilities.NoStreams
 import sttp.tapir.server.ServerEndpoint
 import sttp.tapir.server.interceptor.RequestResult
 import sttp.tapir.server.interpreter.{BodyListener, PrepareServerEndpoints, ServerInterpreter}
@@ -27,12 +26,12 @@ object NativeIoSyncServerInterpreter {
    *   the handler, for an [[net.reactivecore.nativeio.http.server.HttpServer]]
    */
   def apply(
-      endpoints: List[ServerEndpoint[Any, Identity]],
+      endpoints: List[ServerEndpoint[OxStreams, Identity]],
       options: NativeIoSyncServerOptions = NativeIoSyncServerOptions.default
   ): HttpHandler = {
     given MonadError[Identity]                 = IdentityMonad
     given BodyListener[Identity, ResponseBody] = TapirBodyListener
-    val interpreter                            = new ServerInterpreter[Any, Identity, ResponseBody, NoStreams](
+    val interpreter                            = new ServerInterpreter[OxStreams, Identity, ResponseBody, OxStreams](
       PrepareServerEndpoints(endpoints),
       new TapirRequestBody(),
       new TapirToResponseBody(),
@@ -51,20 +50,12 @@ object NativeIoSyncServerInterpreter {
     }
   }
 
-  /** Sends `result`, declaring the length of its body when known and the status allows a body. */
+  /** Sends `result`; the connection chooses the `Transfer-Encoding`. */
   private def send(result: ServerResponse[ResponseBody], response: ResponseSender): Unit = {
-    val head = ResponseHead(result.code, result.headers)
+    val head = ResponseHead(result.code, result.headers.filterNot(_.is(HeaderNames.TransferEncoding)))
     result.body match {
       case None       => response.write(head)
-      case Some(body) =>
-        val declared = body.length.filter(_ => declaresLength(head))
-        body.write(response.start(head.copy(headers = head.headers ++ declared.map(Header.contentLength))))
+      case Some(body) => body.send(head, response)
     }
-  }
-
-  /** Whether `head` gets a `Content-Length` of its body: it has none yet and its status allows a body. */
-  private def declaresLength(head: ResponseHead): Boolean = {
-    head.header(HeaderNames.ContentLength).isEmpty && head.status != StatusCode.NoContent &&
-    head.status != StatusCode.NotModified
   }
 }
