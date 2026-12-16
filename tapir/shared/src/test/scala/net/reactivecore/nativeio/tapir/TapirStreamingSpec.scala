@@ -10,7 +10,7 @@ import sttp.model.sse.ServerSentEvent
 import sttp.tapir._
 import sttp.tapir.server.model.EndpointExtensions._
 
-import net.reactivecore.nativeio.TestConnections.{readAll, readExactly}
+import net.reactivecore.nativeio.TestConnections.{readAll, readExactly, writeAll}
 import net.reactivecore.nativeio.http.{HttpClientConnection, RequestHead}
 import net.reactivecore.nativeio.http.server.TestServers.{awaitOpen, connect}
 import net.reactivecore.nativeio.tapir.TapirTestServers._
@@ -53,10 +53,23 @@ class TapirStreamingSpec extends munit.FunSuite {
     }
   }
 
-  test("parses server-sent events of a request") {
+  test("parses server-sent events of a request, with lines ending in LF or CRLF") {
     withEndpoints(endpoints) { server =>
       val events = "data: a\n\nevent: e\ndata: b\n\n"
       assertEquals(send(server, Method.POST, target = "/events", body = events).body, "a,b")
+      val crlf   = events.replace("\n", "\r\n")
+      assertEquals(send(server, Method.POST, target = "/events", body = crlf).body, "a,b")
+    }
+  }
+
+  test("does not ask a waiting client for the body of a rejected request") {
+    withEndpoints(endpoints) { server =>
+      Using.resource(connect(server)) { connection =>
+        val head = "POST /generated HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\nExpect: 100-continue\r\n\r\n"
+        writeAll(connection, head.getBytes("UTF-8"))
+        val text = new String(readAll(connection), "UTF-8")
+        assert(text.startsWith("HTTP/1.1 405 "), text)
+      }
     }
   }
 

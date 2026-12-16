@@ -21,9 +21,10 @@ private[tapir] object ServerSentEvents {
     events.map(event => Chunk.fromArray(s"$event\n\n".getBytes(StandardCharsets.UTF_8)))
   }
 
-  /** Returns the events in `bytes`, which are separated by empty lines. */
+  /** Returns the events in `bytes`, which are separated by empty lines ending in LF or CRLF. */
   def parse(bytes: Flow[Chunk[Byte]]): Flow[ServerSentEvent] = {
     bytes.linesUtf8
+      .map(_.stripSuffix("\r"))
       .mapStatefulConcat(Vector.empty[String])((lines, line) => {
         if (line.isEmpty) (Vector.empty, List(lines)) else (lines :+ line, Nil)
       })
