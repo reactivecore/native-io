@@ -25,6 +25,7 @@ private[server] final class ServedConnection(
   private val http   = new HttpServerConnection(connection, options.limits)
   private val events = options.events
   private val client = connection.remoteAddress
+  private val info   = ConnectionInfo(local = connection.localAddress, remote = client)
 
   // Idle while waiting for a request, Closed once a stopping server closed it then
   private val phase = new AtomicReference(Phase.Idle)
@@ -131,7 +132,7 @@ private[server] final class ServedConnection(
   /** Runs the handler; returns its failure, also a fatal one. */
   private def handle(request: Request, response: ResponseSender): Option[Throwable] = {
     try {
-      handler.handle(request, response)
+      handler.handle(info, request, response)
       None
     } catch {
       case e: InterruptedException => throw e

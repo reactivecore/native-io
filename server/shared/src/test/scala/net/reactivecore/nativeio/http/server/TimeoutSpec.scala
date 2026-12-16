@@ -59,7 +59,7 @@ class TimeoutSpec extends munit.FunSuite {
 
   test("reports a stall within an unread body as a body timeout") {
     val events               = new RecordedEvents()
-    val handler: HttpHandler = (_, response) => response.write(ResponseHead(StatusCode.Ok))
+    val handler: HttpHandler = (_, _, response) => response.write(ResponseHead(StatusCode.Ok))
     withServer(options(events).copy(idleTimeout = short))(handler) { server =>
       Using.resource(connect(server)) { client =>
         writeAll(client, "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nab".getBytes)
@@ -72,7 +72,7 @@ class TimeoutSpec extends munit.FunSuite {
   test("ends a response the client does not read") {
     val events               = new RecordedEvents()
     val ended                = new CountDownLatch(1)
-    val handler: HttpHandler = (_, response) => {
+    val handler: HttpHandler = (_, _, response) => {
       try {
         val writer = response.start(ResponseHead(StatusCode.Ok))
         while (true) {

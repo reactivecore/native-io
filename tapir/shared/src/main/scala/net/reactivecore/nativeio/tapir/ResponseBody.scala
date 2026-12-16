@@ -1,0 +1,124 @@
+package net.reactivecore.nativeio.tapir
+
+import java.io.InputStream
+import java.nio.charset.Charset
+import scala.util.{Failure, Success, Try, Using}
+import scala.util.control.NonFatal
+
+import sttp.capabilities.Streams
+import sttp.model.HasHeaders
+import sttp.shared.Identity
+import sttp.tapir.{CodecFormat, RawBodyType, WebSocketBodyOutput}
+import sttp.tapir.capabilities.NoStreams
+import sttp.tapir.server.interpreter.{BodyListener, ToResponseBody}
+
+import net.reactivecore.nativeio.http.BodyWriter
+
+/**
+ * The body of a response.
+ *
+ * @param length
+ *   its length, when known before writing
+ * @param write
+ *   writes the body and finishes the writer
+ */
+private[tapir] final case class ResponseBody(length: Option[Long], write: BodyWriter => Unit)
+
+private[tapir] object ResponseBody {
+
+  /** Bytes copied from a stream at once. */
+  val BufferSize: Int = 8192
+
+  /** Returns a body of `bytes`. */
+  def of(bytes: Array[Byte]): ResponseBody = ResponseBody(
+    Some(bytes.length.toLong),
+    writer => {
+      writer.write(bytes, 0, bytes.length)
+      writer.finish()
+    }
+  )
+
+  /** Returns a body that copies `stream`, at most `limit` bytes, and closes it. */
+  def of(stream: InputStream, limit: Option[Long]): ResponseBody = ResponseBody(
+    None,
+    writer => {
+      Using.resource(stream) { source =>
+        copy(source, limit.getOrElse(Long.MaxValue), writer)
+      }
+      writer.finish()
+    }
+  )
+
+  private def copy(stream: InputStream, limit: Long, writer: BodyWriter): Unit = {
+    val buffer = new Array[Byte](BufferSize)
+    var left   = limit
+    var count  = 0
+    while (left > 0 && count >= 0) {
+      count = stream.read(buffer, 0, math.min(buffer.length.toLong, left).toInt)
+      if (count > 0) {
+        writer.write(buffer, 0, count)
+        left -= count
+      }
+    }
+  }
+}
+
+/** Turns tapir's raw response values into [[ResponseBody]]; files and multipart are not supported yet. */
+private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBody, NoStreams] {
+  val streams: Streams[NoStreams] = NoStreams
+
+  def fromRawValue[R](value: R, headers: HasHeaders, format: CodecFormat, bodyType: RawBodyType[R]): ResponseBody = {
+    bodyType match {
+      case RawBodyType.StringBody(charset)  => ResponseBody.of(value.getBytes(charset))
+      case RawBodyType.ByteArrayBody        => ResponseBody.of(value)
+      case RawBodyType.ByteBufferBody       =>
+        val source = value.duplicate()
+        val bytes  = new Array[Byte](source.remaining())
+        source.get(bytes)
+        ResponseBody.of(bytes)
+      case RawBodyType.InputStreamBody      => ResponseBody.of(value, None)
+      case RawBodyType.InputStreamRangeBody =>
+        val length = value.range.flatMap(_.startAndEnd).map { case (start, end) => end - start }
+        ResponseBody.of(value.inputStreamFromRangeStart(), length)
+      case RawBodyType.FileBody             => throw new UnsupportedOperationException("File bodies are not supported")
+      case _: RawBodyType.MultipartBody     => throw new UnsupportedOperationException("Multipart bodies are not supported")
+    }
+  }
+
+  def fromStreamValue(
+      value: streams.BinaryStream,
+      headers: HasHeaders,
+      format: CodecFormat,
+      charset: Option[Charset]
+  ): ResponseBody = {
+    throw new UnsupportedOperationException("Streaming bodies are not supported")
+  }
+
+  def fromWebSocketPipe[REQ, RESP](
+      pipe: streams.Pipe[REQ, RESP],
+      output: WebSocketBodyOutput[streams.Pipe[REQ, RESP], REQ, RESP, ?, NoStreams]
+  ): ResponseBody = {
+    throw new UnsupportedOperationException("WebSockets are not supported")
+  }
+}
+
+/** Tells tapir when a [[ResponseBody]] is written. */
+private[tapir] object TapirBodyListener extends BodyListener[Identity, ResponseBody] {
+
+  def onComplete(body: ResponseBody)(callback: Try[Unit] => Unit): ResponseBody = {
+    body.copy(write = writer => {
+      try {
+        body.write(writer)
+      } catch {
+        case NonFatal(e) =>
+          try {
+            callback(Failure(e))
+          } catch {
+            case NonFatal(other) => e.addSuppressed(other)
+          }
+          throw e
+      }
+      callback(Success(()))
+    })
+  }
+}

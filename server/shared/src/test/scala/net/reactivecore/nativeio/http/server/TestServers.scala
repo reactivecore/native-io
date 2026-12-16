@@ -28,7 +28,7 @@ object TestServers {
   }
 
   /** Answers every request with `200` and its body. */
-  val echo: HttpHandler = (request, response) => {
+  val echo: HttpHandler = (_, request, response) => {
     response.write(ResponseHead(StatusCode.Ok), readAll(request.body))
   }
 

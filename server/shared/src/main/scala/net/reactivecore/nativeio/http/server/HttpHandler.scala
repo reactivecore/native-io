@@ -1,5 +1,7 @@
 package net.reactivecore.nativeio.http.server
 
+import java.net.InetSocketAddress
+
 import net.reactivecore.nativeio.http.{BodyWriter, Request, ResponseHead}
 
 /** Answers the requests of an [[HttpServer]]; called by many threads at once. */
@@ -12,13 +14,25 @@ trait HttpHandler {
    * An exception before the response is sent, or returning without one, answers with `500 Internal Server Error`; an
    * exception after the response has started closes the connection.
    *
+   * @param connection
+   *   the connection the request arrived on
    * @param request
    *   the request; its body can be read until the response is started
    * @param response
    *   sends the response
    */
-  def handle(request: Request, response: ResponseSender): Unit
+  def handle(connection: ConnectionInfo, request: Request, response: ResponseSender): Unit
 }
+
+/**
+ * The connection a request arrived on.
+ *
+ * @param local
+ *   the address of the server's end
+ * @param remote
+ *   the address of the client
+ */
+final case class ConnectionInfo(local: InetSocketAddress, remote: InetSocketAddress)
 
 /** Sends the one response to a request. */
 trait ResponseSender {
