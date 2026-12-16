@@ -27,10 +27,22 @@ private[message] final class HeaderLines(input: MessageInput, limit: Int) {
     val longest = math.max(remaining - HeaderLines.LineEndLength, 0)
     val line    = input.readLine(longest, StatusCode.RequestHeaderFieldsTooLarge)
     remaining -= line.length + HeaderLines.LineEndLength
-    Option.when(line.nonEmpty)(parse(line))
+    Option.when(line.nonEmpty)(HeaderLines.parse(line))
   }
+}
 
-  private def parse(line: String): Header = {
+private[http] object HeaderLines {
+
+  /** Length of CRLF. */
+  private val LineEndLength = 2
+
+  /**
+   * Returns the header of a `name: value` line without its CRLF.
+   *
+   * @throws HttpException
+   *   when the line is malformed
+   */
+  def parse(line: String): Header = {
     val colon = line.indexOf(':')
     val name  = line.take(colon)
     val value = Syntax.trim(line.drop(colon + 1))
@@ -39,10 +51,4 @@ private[message] final class HeaderLines(input: MessageInput, limit: Int) {
     }
     Header(name, value)
   }
-}
-
-private object HeaderLines {
-
-  /** Length of CRLF. */
-  private val LineEndLength = 2
 }

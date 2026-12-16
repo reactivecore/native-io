@@ -62,6 +62,15 @@ Accepted.
     read the body any more, a streamed one may.
 - Decision: by the kind of response, as tapir expects of its servers.
 
+### 7. Where are multipart bodies read and written?
+
+- Options:
+  - In the `tapir` module, its only user so far: less public API, but handlers and a later client would need their
+    own.
+  - In `http`, streaming and independent of tapir: one implementation for servers, clients and the tapir adapter.
+- Decision: in `http`, with the same strictness as the parser: a line in a part that starts with the delimiter is
+  refused.
+
 ## Consequences
 
 - Some peers that browsers or curl tolerate are refused, for example servers with an empty line before the status line.

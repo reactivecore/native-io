@@ -13,7 +13,7 @@ sbt cross projects, each with `shared`, `jvm` and `native` directories as needed
 | Module | Content | Package |
 |---|---|---|
 | `core` | Connections, listener, TLS client | `net.reactivecore.nativeio` |
-| `http` | HTTP/1.1 for servers and clients | `net.reactivecore.nativeio.http` |
+| `http` | HTTP/1.1 for servers and clients, multipart bodies | `net.reactivecore.nativeio.http` |
 | `server` | HTTP server on Ox | `net.reactivecore.nativeio.http.server` |
 | `tapir` | Server for tapir endpoints | `net.reactivecore.nativeio.tapir` |
 
