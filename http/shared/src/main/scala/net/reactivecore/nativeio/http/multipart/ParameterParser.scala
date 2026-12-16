@@ -54,7 +54,7 @@ private[multipart] final class ParameterParser(value: String) {
       if (position >= value.length) {
         fail("Unterminated quoted string")
       }
-      if (peek == '\\') {
+      if (peek == '\\' && position + 1 < value.length && ParameterParser.Escaped.contains(value(position + 1))) {
         position += 1
       }
       if (position < value.length) {
@@ -95,4 +95,7 @@ private object ParameterParser {
 
   /** Characters that end a token. */
   private val Separators = "()<>@,;:\\\"/[]?={}"
+
+  /** Characters a backslash escapes in a quoted string; before others, a backslash stands for itself. */
+  private val Escaped = "\"\\"
 }

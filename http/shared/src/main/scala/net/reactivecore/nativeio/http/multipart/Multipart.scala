@@ -2,7 +2,7 @@ package net.reactivecore.nativeio.http.multipart
 
 import java.io.IOException
 
-import sttp.model.{Header, HeaderNames, MediaType}
+import sttp.model.{Header, HeaderNames}
 
 /** Boundaries and `Content-Disposition` headers of multipart bodies, see RFC 2046 and RFC 7578. */
 object Multipart {
@@ -24,12 +24,15 @@ object Multipart {
    *   the boundary, or `None` when the type is not multipart or its boundary is missing or invalid
    */
   def boundary(contentType: String): Option[String] = {
-    MediaType
-      .parse(contentType)
-      .toOption
-      .filter(_.mainType == "multipart")
-      .flatMap(_.otherParameters.collectFirst { case (name, value) if name.equalsIgnoreCase("boundary") => value })
-      .filter(isBoundary)
+    val mediaType = contentType.takeWhile(_ != ';').trim.toLowerCase
+    val boundary  = {
+      try {
+        parameters(contentType).get("boundary")
+      } catch {
+        case _: MultipartException => None
+      }
+    }
+    boundary.filter(value => mediaType.startsWith("multipart/") && isBoundary(value))
   }
 
   /** Returns a new boundary of hexadecimal digits from a cryptographically strong random generator. */
@@ -77,17 +80,25 @@ object Multipart {
  * Limits of a [[MultipartReader]].
  *
  * @param maxHeadBytes
- *   most bytes of the header lines of one part
+ *   most bytes of the header lines of one part, from 1 to [[MultipartLimits.MaxHeadBytes]]
  * @param maxParts
- *   most parts of one body
+ *   most parts of one body, at least 1
+ * @throws IllegalArgumentException
+ *   when a limit is out of its range
  */
 final case class MultipartLimits(
     maxHeadBytes: Int = MultipartLimits.DefaultMaxHeadBytes,
     maxParts: Int = MultipartLimits.DefaultMaxParts
-)
+) {
+  require(maxHeadBytes >= 1 && maxHeadBytes <= MultipartLimits.MaxHeadBytes, s"Invalid maxHeadBytes: $maxHeadBytes")
+  require(maxParts >= 1, s"Invalid maxParts: $maxParts")
+}
 
-/** Defaults of [[MultipartLimits]]. */
+/** Defaults and bounds of [[MultipartLimits]]. */
 object MultipartLimits {
+
+  /** Highest allowed `maxHeadBytes`. */
+  val MaxHeadBytes: Int = 1024 * 1024
 
   /** Default most bytes of the header lines of one part. */
   val DefaultMaxHeadBytes: Int = 8 * 1024

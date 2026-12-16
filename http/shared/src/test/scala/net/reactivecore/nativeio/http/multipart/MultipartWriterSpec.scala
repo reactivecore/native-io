@@ -49,6 +49,7 @@ class MultipartWriterSpec extends munit.FunSuite {
 
   test("finds valid boundaries of multipart types only, and makes new ones") {
     assertEquals(Multipart.boundary("multipart/form-data; Boundary=\"a b\""), Some("a b"))
+    assertEquals(Multipart.boundary("Multipart/Mixed ; boundary=AAB ; charset=utf-8"), Some("AAB"))
     assertEquals(Multipart.boundary("text/plain; boundary=AAB"), None)
     assertEquals(Multipart.boundary("multipart/mixed; boundary=" + "a" * 71), None)
     assertEquals(Multipart.boundary("multipart/mixed"), None)

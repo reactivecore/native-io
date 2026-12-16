@@ -2,6 +2,7 @@ package net.reactivecore.nativeio.tapir
 
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.atomic.AtomicReference
 
 import scala.util.Using
@@ -26,6 +27,27 @@ class TapirFileSpec extends munit.FunSuite {
     withEndpoints(List(upload)) { server =>
       assertEquals(send(server, Method.POST, target = "/upload", body = "content").body, "content")
       awaitCondition(!received.get.exists())
+    }
+  }
+
+  test("writes a file body into the file that createFile made, keeping its permissions") {
+    val permissions = new AtomicReference[String]()
+    val options     = NativeIoSyncServerOptions.default.copy(
+      createFile = _ => {
+        val file = Defaults.createTempFile()
+        Files.setPosixFilePermissions(file.toPath, PosixFilePermissions.fromString("rw-------"))
+        file
+      },
+      deleteFile = file => {
+        permissions.set(PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath)))
+        file.delete(): Unit
+      }
+    )
+    val upload      = endpoint.post.in("upload").in(fileBody).out(stringBody).handleSuccess(_ => "")
+    withEndpoints(List(upload), options) { server =>
+      assertEquals(send(server, Method.POST, target = "/upload", body = "content").status, StatusCode.Ok)
+      awaitCondition(permissions.get != null)
+      assertEquals(permissions.get, "rw-------")
     }
   }
 

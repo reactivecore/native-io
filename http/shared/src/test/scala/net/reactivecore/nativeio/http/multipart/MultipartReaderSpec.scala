@@ -74,6 +74,17 @@ class MultipartReaderSpec extends munit.FunSuite {
     assertEquals(parts(new MemoryConnection(raw)), List((Some("x"), Some("a\"b \\ ü"), "")))
   }
 
+  test("keeps a backslash that escapes neither a quote nor a backslash") {
+    val body = "--AAB\r\nContent-Disposition: form-data; name=a; filename=\"C:\\dir\\a.txt\"\r\n\r\n\r\n--AAB--"
+    assertEquals(parts(new MemoryConnection(body)).map(_._2), List(Some("C:\\dir\\a.txt")))
+  }
+
+  test("refuses limits out of their range") {
+    intercept[IllegalArgumentException](MultipartLimits(maxHeadBytes = Int.MaxValue))
+    intercept[IllegalArgumentException](MultipartLimits(maxHeadBytes = 0))
+    intercept[IllegalArgumentException](MultipartLimits(maxParts = 0))
+  }
+
   /** Returns name, file name and body of each part. */
   private def parts(
       body: ByteReader,

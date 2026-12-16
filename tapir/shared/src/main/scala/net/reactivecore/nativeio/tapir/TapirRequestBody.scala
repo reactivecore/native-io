@@ -3,7 +3,7 @@ package net.reactivecore.nativeio.tapir
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
-import java.nio.file.{Files, StandardCopyOption}
+import java.nio.file.Files
 import scala.util.Using
 import scala.util.control.NonFatal
 
@@ -64,7 +64,7 @@ private[tapir] final class TapirRequestBody(createFile: ServerRequest => TapirFi
       case RawBodyType.FileBody             =>
         val file = createFile(serverRequest)
         try {
-          Using.resource(stream)(Files.copy(_, file.toPath, StandardCopyOption.REPLACE_EXISTING))
+          Using.resources(stream, Files.newOutputStream(file.toPath))((source, target) => source.transferTo(target))
         } catch {
           case NonFatal(e) =>
             deleteFile(file)
