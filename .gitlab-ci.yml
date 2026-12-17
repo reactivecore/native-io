@@ -82,6 +82,28 @@ test:linux:
       paths: *sbt_cache_paths
       policy: $CACHE_POLICY
 
+# Started by hand; prints the load test summaries of both platforms.
+loadtest:linux:
+  stage: test
+  image: ${CI_IMAGE}
+  needs:
+    - job: build-image
+      artifacts: true
+  rules:
+    - when: manual
+      allow_failure: true
+  cache:
+    - key: rc-native-io-sbt-linux
+      paths: *sbt_cache_paths
+      policy: pull
+  script:
+    - ulimit -n 65536
+    - loadtest/run.sh jvm
+    - loadtest/run.sh native
+  artifacts:
+    when: always
+    paths: [tmp/loadtest]
+
 # Native shell runner: `image:` is ignored, the runner provides a JDK and clang; sbt comes from
 # ci/fetch-sbt.sh.
 test:macos:
