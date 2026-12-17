@@ -85,8 +85,9 @@ in [README.md](README.md#build-and-test).
 - munit, in `shared/src/test` of the module unless a test is about one platform only.
 - Test invariants, samples and corner cases — never structure. A test that echoes a
   declaration back is deleted.
-- A test much larger than what it covers is a smell: shrink the test or fix the seam.
-- A fixed bug gets a regression test that fails without the fix.
+- A test must not be much more complex than the code it covers: shrink the test or fix the seam, otherwise
+  leave the test out. Not everything in an infrastructure library can be tested automatically, e.g. races.
+- A fixed bug gets a regression test that fails without the fix, within the limit above.
 - Build and check for the current platform only; Linux (epoll) belongs to CI.
 
 ## Tooling
