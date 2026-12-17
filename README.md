@@ -82,6 +82,15 @@ memory. The load test server sets 1 GiB in its build
 (`nativeConfig ~= (_.withGarbageCollectorConfig(_.withMaxHeapSize(MemorySize.gb(1))))`); an application sets its own,
 or `GC_MAXIMUM_HEAP_SIZE` at run time.
 
+Results on Linux aarch64 in Docker (4 CPUs, 7.7 GiB), `GET /hello` with a JSON response, wrk with 8 threads:
+
+| Platform | Connections | Duration | Requests/s | p50     | p99     | OS threads | Resident memory, highest | Errors |
+|----------|------------:|---------:|-----------:|--------:|--------:|-----------:|-------------------------:|--------|
+| JVM      |         100 |     20 s |     53 026 | 1.53 ms | 14.2 ms |         29 |                  345 MiB | none   |
+| Native   |         100 |     20 s |     64 335 | 1.41 ms | 6.09 ms |         25 |                  172 MiB | none   |
+| JVM      |      10 000 |     60 s |     48 355 |  232 ms |  415 ms |         29 |                  865 MiB | none   |
+| Native   |      10 000 |     60 s |     31 659 |  300 ms |  859 ms |         24 |                1 096 MiB | none   |
+
 ## Third-party material
 
 Licenses are in [docs/licenses](docs/licenses).
