@@ -22,6 +22,9 @@ import net.reactivecore.nativeio.http.HttpLimits
  *   longest time to read a request body, from the end of its head; `None` for no limit
  * @param responseTimeout
  *   longest time to write a response, from the end of the request head; `None` for no limit
+ * @param disconnectWatchDelay
+ *   how long a handler runs before a client disconnect interrupts it; before, a disconnect shows up only when the
+ *   handler reads the request body or writes the response
  * @param shutdownTimeout
  *   time that running requests get to finish when the server stops gracefully
  * @param limits
@@ -39,6 +42,7 @@ case class HttpServerOptions(
     headTimeout: FiniteDuration = HttpServerOptions.DefaultHeadTimeout,
     bodyTimeout: Option[FiniteDuration] = None,
     responseTimeout: Option[FiniteDuration] = None,
+    disconnectWatchDelay: FiniteDuration = HttpServerOptions.DefaultDisconnectWatchDelay,
     shutdownTimeout: FiniteDuration = HttpServerOptions.DefaultShutdownTimeout,
     limits: HttpLimits = HttpLimits(),
     listen: ListenOptions = ListenOptions(),
@@ -60,6 +64,9 @@ object HttpServerOptions {
 
   /** Default longest time to read a request head. */
   val DefaultHeadTimeout: FiniteDuration = 30.seconds
+
+  /** Default time a handler runs before a client disconnect interrupts it. */
+  val DefaultDisconnectWatchDelay: FiniteDuration = 1.second
 
   /** Default time that running requests get to finish when the server stops gracefully. */
   val DefaultShutdownTimeout: FiniteDuration = 10.seconds

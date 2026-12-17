@@ -2,11 +2,12 @@ package net.reactivecore.nativeio.http.server
 
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.util.concurrent.{CountDownLatch, TimeUnit}
 import java.util.concurrent.atomic.AtomicReference
 import scala.annotation.tailrec
 import scala.concurrent.duration._
 
-import ox.raceResult
+import ox.{forkUnsupervised, raceResult, unsupervised}
 import sttp.model.StatusCode
 
 import net.reactivecore.nativeio.{ByteReader, TcpConnection}
@@ -93,7 +94,7 @@ private[server] final class ServedConnection(
   }
 
   /**
-   * Lets the handler answer `request`, interrupting it when the client disconnects.
+   * Lets the handler answer `request`, interrupting it when the client disconnects after the `disconnectWatchDelay`.
    *
    * @return
    *   whether the connection can serve another request
@@ -109,7 +110,7 @@ private[server] final class ServedConnection(
       bodyFailures.record(request.body.read(buffer, offset, length))
     }
     val watcher          = new DisconnectWatcher(connection, http)
-    val failure          = raceResult(handle(new Request(head, watcher.watched(body)), response), watcher.watch())
+    val failure          = handle(new Request(head, watcher.watched(body)), response, watcher)
     failure match {
       case Some(e) if bodyFailures.threw(e)       => failReading(head, response, e)
       case Some(e) if response.failures.threw(e)  => failWriting(head, response, e)
@@ -129,8 +130,34 @@ private[server] final class ServedConnection(
     answered
   }
 
+  /**
+   * Runs the handler; once it runs longer than the `disconnectWatchDelay`, a disconnect of the client interrupts it.
+   *
+   * @return
+   *   the failure of the handler, also a fatal one
+   * @throws ClientDisconnected
+   *   when the client disconnected before the handler returned
+   */
+  private def handle(request: Request, response: ResponseSender, watcher: DisconnectWatcher): Option[Throwable] = {
+    unsupervised {
+      val done     = new CountDownLatch(1)
+      val handling = forkUnsupervised {
+        try {
+          callHandler(request, response)
+        } finally {
+          done.countDown()
+        }
+      }
+      if (done.await(options.disconnectWatchDelay.toNanos, TimeUnit.NANOSECONDS)) {
+        handling.join()
+      } else {
+        raceResult(handling.join(), watcher.watch())
+      }
+    }
+  }
+
   /** Runs the handler; returns its failure, also a fatal one. */
-  private def handle(request: Request, response: ResponseSender): Option[Throwable] = {
+  private def callHandler(request: Request, response: ResponseSender): Option[Throwable] = {
     try {
       handler.handle(info, request, response)
       None

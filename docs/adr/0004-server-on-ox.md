@@ -34,6 +34,19 @@ Accepted.
   - Ox forks, races and scopes.
 - Decision: Ox.
 
+### 4. When does a client disconnect interrupt a handler?
+
+- Options:
+  - Always: each request races its handler against a watcher of the connection. Every request pays for a second
+    fork and an interruption; on Scala Native, where an exception with its stack trace is expensive, this caps the
+    server at a few thousand requests per second.
+  - After a delay: a handler that is still running after `disconnectWatchDelay` gets the watcher. Short requests
+    pay for one fork; a disconnect during the delay shows up only when the handler reads the body or writes the
+    response.
+  - Never: the cheapest, but a long handler of a gone client runs to its end.
+- Decision: after a delay, by default one second: long handlers, such as streams, are still interrupted, at little
+  cost for the others.
+
 ## Consequences
 
 - Users of the server need Ox, which is published for the JVM and for Scala Native.

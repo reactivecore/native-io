@@ -1,6 +1,7 @@
 package net.reactivecore.nativeio.http.server
 
 import java.util.concurrent.{CountDownLatch, TimeUnit}
+import scala.concurrent.duration.Duration
 
 import ox.supervised
 import sttp.model.{Header, Method, StatusCode}
@@ -12,9 +13,12 @@ import net.reactivecore.nativeio.http.{HttpClientConnection, RequestHead, Respon
 /** Runs servers on free ports and sends requests to them. */
 object TestServers {
 
-  /** Options of a test server: a free port of the loopback address, events reported to `events`. */
+  /**
+   * Options of a test server: a free port of the loopback address, events reported to `events`, client disconnects
+   * watched from the start of a handler.
+   */
   def options(events: HttpServerEvents = new RecordedEvents()): HttpServerOptions = {
-    HttpServerOptions(host = "127.0.0.1", port = 0, events = events)
+    HttpServerOptions(host = "127.0.0.1", port = 0, events = events, disconnectWatchDelay = Duration.Zero)
   }
 
   /** Runs `body` with a server that stops gracefully afterwards, or at once when `body` fails. */

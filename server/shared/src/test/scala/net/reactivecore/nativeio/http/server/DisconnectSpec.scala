@@ -2,6 +2,7 @@ package net.reactivecore.nativeio.http.server
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import scala.concurrent.duration._
 import scala.util.Using
 
 import ox.never
@@ -77,6 +78,26 @@ class DisconnectSpec extends munit.FunSuite {
     }
     assert(completed.get)
     assertEquals(events.lines, Seq("handled GET / 200"))
+  }
+
+  test("does not interrupt a handler when the client disconnects before the disconnect watch delay") {
+    val started              = new CountDownLatch(1)
+    val release              = new CountDownLatch(1)
+    val completed            = new AtomicBoolean(false)
+    val handler: HttpHandler = (_, _, _) => {
+      started.countDown()
+      release.await()
+      completed.set(true)
+    }
+    withServer(options().copy(disconnectWatchDelay = 1.hour))(handler) { server =>
+      Using.resource(connect(server)) { client =>
+        writeAll(client, get.getBytes)
+        awaitOpen(started)
+      }
+      Thread.sleep(PipelineSettleMillis)
+      release.countDown()
+    }
+    assert(completed.get)
   }
 
   /** Milliseconds for the second of two pipelined requests, or the end of a connection, to arrive. */
