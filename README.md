@@ -77,6 +77,11 @@ docker run --rm --ulimit nofile=65536:65536 -v "$PWD":/src:ro rc-native-io-build
 
 On macOS the listen backlog is capped at 128 (`kern.ipc.somaxconn`); connections beyond it are reset.
 
+On Scala Native the heap has no upper limit unless one is set, and under load it grows until the system runs out of
+memory. The load test server sets 1 GiB in its build
+(`nativeConfig ~= (_.withGarbageCollectorConfig(_.withMaxHeapSize(MemorySize.gb(1))))`); an application sets its own,
+or `GC_MAXIMUM_HEAP_SIZE` at run time.
+
 ## Third-party material
 
 Licenses are in [docs/licenses](docs/licenses).

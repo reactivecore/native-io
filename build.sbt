@@ -108,7 +108,10 @@ lazy val loadtest = crossProject(JVMPlatform, NativePlatform)
     }
   )
   .nativeSettings(
-    nativeConfig ~= (_.withMode(scala.scalanative.build.Mode.releaseFast))
+    nativeConfig ~= {
+      _.withMode(scala.scalanative.build.Mode.releaseFast)
+        .withGarbageCollectorConfig(_.withMaxHeapSize(scala.scalanative.build.MemorySize.gb(1)))
+    }
   )
 
 lazy val loadtestClasspath = taskKey[Unit]("Writes the runtime classpath of the load test server to tmp/")
