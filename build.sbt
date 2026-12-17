@@ -13,7 +13,18 @@ ThisBuild / scalacOptions ++= Seq(
 )
 
 lazy val root = rootProject
-  .aggregate(core.jvm, core.native, http.jvm, http.native, server.jvm, server.native, tapir.jvm, tapir.native)
+  .aggregate(
+    core.jvm,
+    core.native,
+    http.jvm,
+    http.native,
+    server.jvm,
+    server.native,
+    tapir.jvm,
+    tapir.native,
+    loadtest.jvm,
+    loadtest.native
+  )
   .settings(
     name           := "rc-native-io-root",
     publish / skip := true
@@ -77,6 +88,33 @@ lazy val tapir = crossProject(JVMPlatform, NativePlatform)
     Test / envVars                                       := Map("LC_ALL" -> "C.UTF-8"),
     libraryDependencies += "com.softwaremill.sttp.tapir" %% "tapir-server-tests" % "1.14.3" % Test
   )
+
+// The server that loadtest/run.sh puts under load; not published.
+lazy val loadtest = crossProject(JVMPlatform, NativePlatform)
+  .crossType(CrossType.Pure)
+  .in(file("loadtest"))
+  .dependsOn(tapir)
+  .settings(
+    name                                                 := "rc-native-io-loadtest",
+    publish / skip                                       := true,
+    libraryDependencies += "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % "1.14.3"
+  )
+  .jvmSettings(
+    loadtestClasspath := Def.uncached {
+      val converter = fileConverter.value
+      val jars      = (Runtime / fullClasspathAsJars).value.map(jar => converter.toPath(jar.data))
+      val file      = (LocalRootProject / baseDirectory).value / "tmp" / "loadtest-classpath"
+      IO.write(file, jars.mkString(java.io.File.pathSeparator))
+    }
+  )
+  .nativeSettings(
+    nativeConfig ~= {
+      _.withMode(scala.scalanative.build.Mode.releaseFast)
+        .withGarbageCollectorConfig(_.withMaxHeapSize(scala.scalanative.build.MemorySize.gb(1)))
+    }
+  )
+
+lazy val loadtestClasspath = taskKey[Unit]("Writes the runtime classpath of the load test server to tmp/")
 
 addCommandAlias("lint", "scalafmtAll; scalafmtSbt")
 addCommandAlias("lintCheck", "scalafmtCheckAll; scalafmtSbtCheck")

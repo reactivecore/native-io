@@ -63,6 +63,34 @@ docker run --rm -v "$PWD":/src:ro rc-native-io-builder \
   sh -c 'cp -r /src /work && cd /work && rm -rf target project/target tmp && sbt --server --batch "lintCheck; test"'
 ```
 
+## Load test
+
+`loadtest/run.sh jvm|native` starts the server of the `loadtest` module, puts it under load with
+[wrk](https://github.com/wg/wrk) (10 000 keep-alive connections for 60 s) and prints OS threads, resident memory,
+requests per second, latency and errors. `CONNECTIONS`, `THREADS` (of wrk), `DURATION` and `PORT` change the defaults;
+logs go to `tmp/loadtest/`. On CI it is the manual job `loadtest:linux`. Locally, in the CI image:
+
+```bash
+docker run --rm --ulimit nofile=65536:65536 -v "$PWD":/src:ro rc-native-io-builder \
+  sh -c 'cp -r /src /work && cd /work && rm -rf target project/target tmp && loadtest/run.sh jvm'
+```
+
+On macOS the listen backlog is capped at 128 (`kern.ipc.somaxconn`); connections beyond it are reset.
+
+On Scala Native the heap has no upper limit unless one is set, and under load it grows until the system runs out of
+memory. The load test server sets 1 GiB in its build
+(`nativeConfig ~= (_.withGarbageCollectorConfig(_.withMaxHeapSize(MemorySize.gb(1))))`); an application sets its own,
+or `GC_MAXIMUM_HEAP_SIZE` at run time.
+
+Results on Linux aarch64 in Docker (4 CPUs, 7.7 GiB), `GET /hello` with a JSON response, wrk with 8 threads:
+
+| Platform | Connections | Duration | Requests/s | p50     | p99     | OS threads | Resident memory, highest | Errors |
+|----------|------------:|---------:|-----------:|--------:|--------:|-----------:|-------------------------:|--------|
+| JVM      |         100 |     20 s |     53 026 | 1.53 ms | 14.2 ms |         29 |                  345 MiB | none   |
+| Native   |         100 |     20 s |     64 335 | 1.41 ms | 6.09 ms |         25 |                  172 MiB | none   |
+| JVM      |      10 000 |     60 s |     48 355 |  232 ms |  415 ms |         29 |                  865 MiB | none   |
+| Native   |      10 000 |     60 s |     31 659 |  300 ms |  859 ms |         24 |                1 096 MiB | none   |
+
 ## Third-party material
 
 Licenses are in [docs/licenses](docs/licenses).
