@@ -1,6 +1,5 @@
 package net.reactivecore.nativeio.tapir
 
-import java.io.InputStream
 import java.nio.charset.Charset
 import scala.util.{Failure, Success, Try, Using}
 import scala.util.control.NonFatal
@@ -25,17 +24,16 @@ private[tapir] final case class ResponseBody(send: (ResponseHead, ResponseSender
 
 private[tapir] object ResponseBody {
 
-  /** Bytes copied from a stream at once. */
-  val BufferSize: Int = 8192
-
   /** Returns a body of `bytes`, sent as a complete response. */
   def of(bytes: Array[Byte]): ResponseBody = ResponseBody((head, sender) => sender.write(head, bytes))
 
-  /** Returns a streamed body that copies `stream`, at most `limit` bytes, and closes it. */
-  def of(stream: InputStream, limit: Option[Long]): ResponseBody = streamed(limit) { writer =>
-    Using.resource(stream) { source =>
-      copy(source, limit.getOrElse(Long.MaxValue), writer)
-    }
+  /** Returns a streamed body of `content`, opened when sent, before the head. */
+  def of(content: RawContent): ResponseBody = {
+    ResponseBody((head, sender) => {
+      Using.resource(content.open()) { opened =>
+        streamed(content.length)(writer => content.copy(opened, writer)).send(head, sender)
+      }
+    })
   }
 
   /** Returns a streamed body that runs `flow` and sends each chunk to the client as it is emitted. */
@@ -51,7 +49,7 @@ private[tapir] object ResponseBody {
    * Returns a body written piece by piece by `write`, which may still read the request body; `length` is declared when
    * known and the status allows a body.
    */
-  private def streamed(length: Option[Long])(write: BodyWriter => Unit): ResponseBody = {
+  def streamed(length: Option[Long])(write: BodyWriter => Unit): ResponseBody = {
     ResponseBody((head, sender) => {
       val declared = length.filter(_ => declaresLength(head)).map(Header.contentLength)
       val writer   = sender.start(head.copy(headers = head.headers ++ declared))
@@ -66,39 +64,17 @@ private[tapir] object ResponseBody {
     head.status != StatusCode.NotModified
   }
 
-  private def copy(stream: InputStream, limit: Long, writer: BodyWriter): Unit = {
-    val buffer = new Array[Byte](BufferSize)
-    var left   = limit
-    var count  = 0
-    while (left > 0 && count >= 0) {
-      count = stream.read(buffer, 0, math.min(buffer.length.toLong, left).toInt)
-      if (count > 0) {
-        writer.write(buffer, 0, count)
-        left -= count
-      }
-    }
-  }
 }
 
-/** Turns tapir's response values into [[ResponseBody]]; files, multipart and WebSockets are not supported yet. */
+/** Turns tapir's response values into [[ResponseBody]]; WebSockets are not supported yet. */
 private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBody, OxStreams] {
   val streams: OxStreams = OxStreams
 
   def fromRawValue[R](value: R, headers: HasHeaders, format: CodecFormat, bodyType: RawBodyType[R]): ResponseBody = {
     bodyType match {
-      case RawBodyType.StringBody(charset)  => ResponseBody.of(value.getBytes(charset))
-      case RawBodyType.ByteArrayBody        => ResponseBody.of(value)
-      case RawBodyType.ByteBufferBody       =>
-        val source = value.duplicate()
-        val bytes  = new Array[Byte](source.remaining())
-        source.get(bytes)
-        ResponseBody.of(bytes)
-      case RawBodyType.InputStreamBody      => ResponseBody.of(value, None)
-      case RawBodyType.InputStreamRangeBody =>
-        val length = value.range.flatMap(_.startAndEnd).map { case (start, end) => end - start }
-        ResponseBody.of(value.inputStreamFromRangeStart(), length)
-      case RawBodyType.FileBody             => throw new UnsupportedOperationException("File bodies are not supported")
-      case _: RawBodyType.MultipartBody     => throw new UnsupportedOperationException("Multipart bodies are not supported")
+      case multipart: RawBodyType.MultipartBody => MultipartResponseBody(value, multipart)
+      case _                                    =>
+        RawContent.bytes(value, bodyType).fold(ResponseBody.of(RawContent(value, bodyType)))(ResponseBody.of)
     }
   }
 

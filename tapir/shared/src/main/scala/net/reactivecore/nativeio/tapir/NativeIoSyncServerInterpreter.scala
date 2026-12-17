@@ -33,10 +33,10 @@ object NativeIoSyncServerInterpreter {
     given BodyListener[Identity, ResponseBody] = TapirBodyListener
     val interpreter                            = new ServerInterpreter[OxStreams, Identity, ResponseBody, OxStreams](
       PrepareServerEndpoints(endpoints),
-      new TapirRequestBody(),
+      new TapirRequestBody(options.createFile, options.deleteFile),
       new TapirToResponseBody(),
       options.interceptors,
-      _ => ()
+      options.deleteFile
     )
     (connection, request, response) => {
       TapirRequest.from(connection, request) match {

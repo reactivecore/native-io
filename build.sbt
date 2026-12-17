@@ -74,6 +74,7 @@ lazy val tapir = crossProject(JVMPlatform, NativePlatform)
   )
   .jvmSettings(
     Test / fork                                          := true,
+    Test / envVars                                       := Map("LC_ALL" -> "C.UTF-8"),
     libraryDependencies += "com.softwaremill.sttp.tapir" %% "tapir-server-tests" % "1.14.3" % Test
   )
 

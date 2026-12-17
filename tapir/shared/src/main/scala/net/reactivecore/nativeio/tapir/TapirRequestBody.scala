@@ -2,34 +2,76 @@ package net.reactivecore.nativeio.tapir
 
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.file.Files
+import scala.util.Using
+import scala.util.control.NonFatal
 
 import ox.Chunk
 import ox.flow.Flow
 import sttp.capabilities.StreamMaxLengthExceededException
 import sttp.shared.Identity
-import sttp.tapir.{InputStreamRange, RawBodyType}
+import sttp.tapir.{FileRange, InputStreamRange, RawBodyType, TapirFile}
 import sttp.tapir.model.ServerRequest
 import sttp.tapir.server.interpreter.{RawValue, RequestBody}
+import sttp.tapir.server.model.InvalidMultipartBodyException
 
 import net.reactivecore.nativeio.ByteReader
 import net.reactivecore.nativeio.http.Request
 
-/** Reads request bodies for tapir: as text, bytes, streams or flows; files and multipart are not supported yet. */
-private[tapir] final class TapirRequestBody extends RequestBody[Identity, OxStreams] {
+/**
+ * Reads request bodies for tapir: as text, bytes, streams, flows, files or multipart.
+ *
+ * @param createFile
+ *   creates the file a file body is written to
+ * @param deleteFile
+ *   deletes such a file when writing it fails
+ */
+private[tapir] final class TapirRequestBody(createFile: ServerRequest => TapirFile, deleteFile: TapirFile => Unit)
+    extends RequestBody[Identity, OxStreams] {
   val streams: OxStreams = OxStreams
 
   def toRaw[R](serverRequest: ServerRequest, bodyType: RawBodyType[R], maxBytes: Option[Long]): RawValue[R] = {
-    def stream: InputStream = TapirRequestBody.stream(serverRequest, maxBytes)
-    def bytes: Array[Byte]  = stream.readAllBytes()
+    val stream = TapirRequestBody.stream(serverRequest, maxBytes)
     bodyType match {
-      case RawBodyType.StringBody(charset)  =>
-        RawValue(new String(bytes, RequestBody.requestCharset(serverRequest).getOrElse(charset)))
-      case RawBodyType.ByteArrayBody        => RawValue(bytes)
-      case RawBodyType.ByteBufferBody       => RawValue(ByteBuffer.wrap(bytes))
+      case multipart: RawBodyType.MultipartBody =>
+        new MultipartRequestBody(serverRequest, multipart, this, deleteFile).read(stream)
+      case _                                    =>
+        value(serverRequest, bodyType, stream, RequestBody.requestCharset(serverRequest))
+    }
+  }
+
+  /**
+   * Returns the bytes of `stream` as a value of `bodyType`.
+   *
+   * @param charset
+   *   the charset of a text, instead of the one of `bodyType`
+   * @throws sttp.tapir.server.model.InvalidMultipartBodyException
+   *   for multipart body types
+   */
+  private[tapir] def value[R](
+      serverRequest: ServerRequest,
+      bodyType: RawBodyType[R],
+      stream: InputStream,
+      charset: Option[Charset]
+  ): RawValue[R] = {
+    bodyType match {
+      case RawBodyType.StringBody(default)  => RawValue(new String(stream.readAllBytes(), charset.getOrElse(default)))
+      case RawBodyType.ByteArrayBody        => RawValue(stream.readAllBytes())
+      case RawBodyType.ByteBufferBody       => RawValue(ByteBuffer.wrap(stream.readAllBytes()))
       case RawBodyType.InputStreamBody      => RawValue(stream)
       case RawBodyType.InputStreamRangeBody => RawValue(InputStreamRange(() => stream))
-      case RawBodyType.FileBody             => throw new UnsupportedOperationException("File bodies are not supported")
-      case _: RawBodyType.MultipartBody     => throw new UnsupportedOperationException("Multipart bodies are not supported")
+      case RawBodyType.FileBody             =>
+        val file = createFile(serverRequest)
+        try {
+          Using.resources(stream, Files.newOutputStream(file.toPath))((source, target) => source.transferTo(target))
+        } catch {
+          case NonFatal(e) =>
+            deleteFile(file)
+            throw e
+        }
+        RawValue(FileRange(file), Seq(FileRange(file)))
+      case _: RawBodyType.MultipartBody     => throw InvalidMultipartBodyException("Nested multipart bodies")
     }
   }
 

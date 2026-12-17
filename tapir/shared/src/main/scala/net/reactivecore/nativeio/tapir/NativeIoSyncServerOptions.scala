@@ -1,6 +1,8 @@
 package net.reactivecore.nativeio.tapir
 
 import sttp.shared.Identity
+import sttp.tapir.{Defaults, TapirFile}
+import sttp.tapir.model.ServerRequest
 import sttp.tapir.server.interceptor.{CustomiseInterceptors, Interceptor}
 import sttp.tapir.server.interceptor.log.DefaultServerLog
 
@@ -9,8 +11,16 @@ import sttp.tapir.server.interceptor.log.DefaultServerLog
  *
  * @param interceptors
  *   tapir's interceptors, such as logging, error handling, metrics and CORS; the first one runs first
+ * @param createFile
+ *   creates the file that a file body or file part of a request is written to
+ * @param deleteFile
+ *   deletes such a file once its request is answered, or when writing it fails
  */
-final case class NativeIoSyncServerOptions(interceptors: List[Interceptor[Identity]]) {
+final case class NativeIoSyncServerOptions(
+    interceptors: List[Interceptor[Identity]],
+    createFile: ServerRequest => TapirFile = _ => Defaults.createTempFile(),
+    deleteFile: TapirFile => Unit = Defaults.deleteFile()
+) {
 
   /** Returns these options with `interceptor` running before the others. */
   def prependInterceptor(interceptor: Interceptor[Identity]): NativeIoSyncServerOptions = {

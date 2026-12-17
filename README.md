@@ -13,7 +13,7 @@ sbt cross projects, each with `shared`, `jvm` and `native` directories as needed
 | Module | Content | Package |
 |---|---|---|
 | `core` | Connections, listener, TLS client | `net.reactivecore.nativeio` |
-| `http` | HTTP/1.1 for servers and clients | `net.reactivecore.nativeio.http` |
+| `http` | HTTP/1.1 for servers and clients, multipart bodies | `net.reactivecore.nativeio.http` |
 | `server` | HTTP server on Ox | `net.reactivecore.nativeio.http.server` |
 | `tapir` | Server for tapir endpoints | `net.reactivecore.nativeio.tapir` |
 
@@ -35,6 +35,8 @@ val hello = endpoint.get.in("hello").in(query[String]("name")).out(stringBody).h
 `start()` runs the server in the current Ox scope instead; it stops at once when the scope ends.
 
 Streaming bodies are Ox flows: `streamBinaryBody(OxStreams)(…)`, and `serverSentEventsBody` for server-sent events.
+File bodies of requests and file parts of multipart requests are written to temporary files, which are deleted once
+the request is answered; `createFile` and `deleteFile` of `NativeIoSyncServerOptions` change how.
 
 ## Build and test
 
