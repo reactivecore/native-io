@@ -52,6 +52,13 @@ class WebSocketSpec extends munit.FunSuite {
     }
   }
 
+  test("refuses to send once the connection ended without a close frame") {
+    val (socket, connection) = server()
+    intercept[WebSocketClosed](socket.receive())
+    intercept[WebSocketClosed](socket.send(WebSocketFrame.text("late")))
+    assertEquals(connection.written, "")
+  }
+
   test("sends a fragmented message with continuation frames, and a ping in between") {
     val (socket, connection) = server()
     socket.send(WebSocketFrame.Text("a", finalFragment = false, None))

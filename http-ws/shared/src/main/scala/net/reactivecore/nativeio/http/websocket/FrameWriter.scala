@@ -1,8 +1,7 @@
 package net.reactivecore.nativeio.http.websocket
 
-import java.util.concurrent.ThreadLocalRandom
-
 import net.reactivecore.nativeio.ByteWriter
+import net.reactivecore.nativeio.http.StrongRandom
 
 /**
  * Writes frames to `target`, each with one write. Not thread-safe.
@@ -12,6 +11,10 @@ import net.reactivecore.nativeio.ByteWriter
  */
 private[websocket] final class FrameWriter(target: ByteWriter, masked: Boolean) {
   import Frame._
+
+  // Strong random bytes for masking keys; those before `keysUsed` are used
+  private var keys     = Array.emptyByteArray
+  private var keysUsed = 0
 
   /** Writes `frame`, masked with a new random key if `masked`. */
   def write(frame: Frame): Unit = {
@@ -38,8 +41,17 @@ private[websocket] final class FrameWriter(target: ByteWriter, masked: Boolean) 
   }
 
   private def randomKey(): Array[Byte] = {
-    val key = new Array[Byte](MaskKeySize)
-    ThreadLocalRandom.current().nextBytes(key)
-    key
+    if (keysUsed == keys.length) {
+      keys = StrongRandom.bytes(FrameWriter.KeyBlockBytes)
+      keysUsed = 0
+    }
+    keysUsed += MaskKeySize
+    keys.slice(keysUsed - MaskKeySize, keysUsed)
   }
+}
+
+private object FrameWriter {
+
+  /** Bytes of strong randomness fetched at once for masking keys. */
+  val KeyBlockBytes: Int = 4096
 }

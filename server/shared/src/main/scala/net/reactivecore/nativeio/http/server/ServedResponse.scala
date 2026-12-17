@@ -39,6 +39,10 @@ private[server] final class ServedResponse(
   }
 
   def switchProtocols(head: ResponseHead): Connection = {
+    require(head.status == StatusCode.SwitchingProtocols, "Switching protocols needs status 101")
+    if (http.state != HttpServerConnection.State.AwaitingResponse || !http.isBodyRead) {
+      throw new IllegalStateException("A response was started, or the request body is not read")
+    }
     switching.prepare()
     val switched = failures.record(http.switchProtocols(head))
     sent = Some(head.status)

@@ -66,13 +66,14 @@ final class WebSocket private (
    * as `close` does, without waiting.
    *
    * @throws sttp.ws.WebSocketClosed
-   *   when a close frame was sent before
+   *   when a close frame was sent before, or the connection ended
    * @throws IllegalArgumentException
    *   when `frame` has reserved bits, a control frame is longer than 125 bytes, or a close code is invalid
    * @throws java.io.IOException
    *   when the connection fails; it is closed then
    */
   def send(frame: WebSocketFrame): Unit = {
+    checkOpen()
     outgoing.send(frame, closeReceived)
     if (frame.isInstanceOf[WebSocketFrame.Close] && closeReceived.isDefined) {
       end()
@@ -113,7 +114,7 @@ final class WebSocket private (
   }
 
   private def receiveFrame(): WebSocketFrame = {
-    closeReceived.foreach(close => throw WebSocketClosed(Some(close)))
+    checkOpen()
     try {
       reader.read() match {
         case Some(frame) => react(incoming.accept(frame))
@@ -170,6 +171,13 @@ final class WebSocket private (
       outgoing.closeOnce(OutgoingFrames.closePayload(code, reason.take(WebSocket.MaxReasonChars)))
     } finally {
       end()
+    }
+  }
+
+  /** Throws `WebSocketClosed` once the peer's close frame arrived or the connection ended. */
+  private def checkOpen(): Unit = {
+    if (closeReceived.isDefined || ended.getCount == 0) {
+      throw WebSocketClosed(closeReceived)
     }
   }
 

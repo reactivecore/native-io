@@ -2,12 +2,11 @@ package net.reactivecore.nativeio.http.websocket
 
 import java.nio.charset.StandardCharsets.ISO_8859_1
 import java.util.Base64
-import java.util.concurrent.ThreadLocalRandom
 import scala.util.Try
 
 import sttp.model.{HasHeaders, Header, HeaderNames, Method, StatusCode}
 
-import net.reactivecore.nativeio.http.{HttpException, HttpVersion, RequestHead, ResponseHead}
+import net.reactivecore.nativeio.http.{HttpException, HttpVersion, RequestHead, ResponseHead, StrongRandom}
 
 /** The opening handshake of RFC 6455, section 4. */
 object WebSocketHandshake {
@@ -58,9 +57,7 @@ object WebSocketHandshake {
 
   /** Builds the request of a client to open a WebSocket; returns it with its key. */
   private[websocket] def request(host: String, target: String, subprotocols: Seq[String]): (RequestHead, String) = {
-    val nonce   = new Array[Byte](KeyBytes)
-    ThreadLocalRandom.current().nextBytes(nonce)
-    val key     = Base64.getEncoder.encodeToString(nonce)
+    val key     = Base64.getEncoder.encodeToString(StrongRandom.bytes(KeyBytes))
     val headers = Seq(
       Header(HeaderNames.Host, host),
       Header(HeaderNames.Upgrade, Upgrade),
