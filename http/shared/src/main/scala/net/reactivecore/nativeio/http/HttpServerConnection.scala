@@ -9,8 +9,8 @@ import net.reactivecore.nativeio.http.message._
 /**
  * The server side of an HTTP/1.1 connection: reads requests and writes one response to each, in turn.
  *
- * Not thread-safe, except for `awaitRequest`. Has to be closed, also after an exception. Switching to another protocol
- * is not supported: responses with a status of 1xx, or of 2xx to `CONNECT`, are refused as invalid.
+ * Not thread-safe, except for `awaitRequest`. Has to be closed, also after an exception. Interim responses (1xx) and
+ * tunnels (2xx to `CONNECT`) are not supported; `switchProtocols` hands the connection over to another protocol.
  *
  * @param connection
  *   the connection to the client
@@ -135,6 +135,30 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
     start(head, Framing.declaredLength(head).fold(undeclared)(BodyLength.Fixed(_)), streamed = true)
   }
 
+  /**
+   * Answers the current request with `101 Switching Protocols` and hands the connection over to the new protocol. No
+   * further request is read.
+   *
+   * @param head
+   *   the response, with status 101 and the headers of the new protocol
+   * @return
+   *   the connection in the new protocol, starting after the request; has to be closed
+   * @throws IllegalArgumentException
+   *   when the status of `head` is not 101; nothing is sent then
+   * @throws IllegalStateException
+   *   when there is no request to answer, or its body is not read to the end
+   */
+  def switchProtocols(head: ResponseHead): Connection = {
+    checkState(current == State.AwaitingResponse, "There is no request to answer")
+    checkState(isBodyRead, "The request body is not read")
+    require(head.status == StatusCode.SwitchingProtocols, "Switching protocols needs status 101")
+    HeadWriter.writeResponse(output, head)
+    output.flush()
+    keepsConnection = false
+    current = State.Switched
+    new SwitchedConnection(input, connection)
+  }
+
   /** Lets the next response end the connection with `Connection: close`, whatever the request asks for. */
   def closeAfterResponse(): Unit = closing = true
 
@@ -208,5 +232,8 @@ object HttpServerConnection {
 
     /** A response is started but not finished. */
     case Responding
+
+    /** The connection was handed over to another protocol. */
+    case Switched
   }
 }
