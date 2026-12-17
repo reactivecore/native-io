@@ -91,9 +91,13 @@ private[nativeio] final class Descriptor(val fd: Int, poller: Poller[Int]) {
 
   /** Closes the descriptor; operations waiting on it get an `AsynchronousCloseException`. */
   def close(): Unit = {
-    if (closed.compareAndSet(false, true)) {
-      poller.closing(fd)
-      if (users.get == 0) {
+    users.incrementAndGet()
+    try {
+      if (closed.compareAndSet(false, true)) {
+        poller.closing(fd)
+      }
+    } finally {
+      if (users.decrementAndGet() == 0 && closed.get) {
         release()
       }
     }
