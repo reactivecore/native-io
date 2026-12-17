@@ -63,6 +63,20 @@ docker run --rm -v "$PWD":/src:ro rc-native-io-builder \
   sh -c 'cp -r /src /work && cd /work && rm -rf target project/target tmp && sbt --server --batch "lintCheck; test"'
 ```
 
+## Load test
+
+`loadtest/run.sh jvm|native` starts the server of the `loadtest` module, puts it under load with
+[wrk](https://github.com/wg/wrk) (10 000 keep-alive connections for 60 s) and prints OS threads, resident memory,
+requests per second, latency and errors. `CONNECTIONS`, `THREADS` (of wrk), `DURATION` and `PORT` change the defaults;
+logs go to `tmp/loadtest/`. On CI it is the manual job `loadtest:linux`. Locally, in the CI image:
+
+```bash
+docker run --rm --ulimit nofile=65536:65536 -v "$PWD":/src:ro rc-native-io-builder \
+  sh -c 'cp -r /src /work && cd /work && rm -rf target project/target tmp && loadtest/run.sh jvm'
+```
+
+On macOS the listen backlog is capped at 128 (`kern.ipc.somaxconn`); connections beyond it are reset.
+
 ## Third-party material
 
 Licenses are in [docs/licenses](docs/licenses).
