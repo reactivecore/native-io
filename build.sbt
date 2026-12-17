@@ -12,6 +12,9 @@ ThisBuild / scalacOptions ++= Seq(
   "-old-syntax" // Parentheses around conditions instead of `then` / `do`
 )
 
+// Links one Native program at a time
+Global / concurrentRestrictions += Tags.limit(NativeTags.Link, 1)
+
 lazy val root = rootProject
   .aggregate(
     core.jvm,
@@ -20,6 +23,8 @@ lazy val root = rootProject
     http.native,
     server.jvm,
     server.native,
+    httpWs.jvm,
+    httpWs.native,
     tapir.jvm,
     tapir.native,
     loadtest.jvm,
@@ -65,6 +70,21 @@ lazy val server = crossProject(JVMPlatform, NativePlatform)
     libraryDependencies ++= Seq(
       "com.softwaremill.ox" %% "core"  % "1.1.3",
       "org.scalameta"       %% "munit" % "1.3.6" % Test
+    )
+  )
+  .jvmSettings(
+    Test / fork := true
+  )
+
+lazy val httpWs = crossProject(JVMPlatform, NativePlatform)
+  .crossType(CrossType.Full)
+  .in(file("http-ws"))
+  .dependsOn(http % "compile->compile;test->test", server % "test->test")
+  .settings(
+    name := "rc-native-io-http-ws",
+    libraryDependencies ++= Seq(
+      "com.softwaremill.sttp.shared" %% "ws"    % "1.6.0",
+      "org.scalameta"                %% "munit" % "1.3.6" % Test
     )
   )
   .jvmSettings(
