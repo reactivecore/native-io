@@ -40,8 +40,8 @@ class WebSocketOverTcpSpec extends munit.FunSuite {
   /** Echoes the data frames of a WebSocket with the subprotocol `echo`, until the client closes. */
   private val echo: HttpHandler = (_, request, response) => {
     WebSocketHandshake.accept(request.head, _.find(_ == "echo")) match {
-      case Left(refusal)   => response.write(refusal)
-      case Right(accepted) =>
+      case HandshakeAnswer.Refused(refusal)   => response.write(refusal)
+      case HandshakeAnswer.Accepted(accepted) =>
         val socket = WebSocket.server(response.switchProtocols(accepted), Some("echo"))
         Iterator.continually(socket.receive()).takeWhile(!_.isInstanceOf[WebSocketFrame.Close]).foreach {
           case data: WebSocketFrame.Data[?] => socket.send(data)

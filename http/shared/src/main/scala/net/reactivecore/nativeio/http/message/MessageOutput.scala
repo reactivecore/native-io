@@ -32,6 +32,9 @@ private[http] final class MessageOutput(target: ByteWriter) extends ByteWriter {
     write(bytes, 0, bytes.length)
   }
 
+  /** Whether no write to the target has failed. */
+  def isIntact: Boolean = !broken
+
   /** Writes the collected bytes to the target. */
   def flush(): Unit = {
     checkIntact()

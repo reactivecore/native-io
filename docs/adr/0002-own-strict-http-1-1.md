@@ -17,7 +17,6 @@ Accepted.
 ### 1. Whose HTTP/1.1 implementation?
 
 - Options:
-  - An existing library: none runs blocking on a `Connection` on both platforms.
   - A C parser such as llhttp: proven, but needs C glue files and covers only parsing.
   - An own implementation in `http/`, on `core/` and `sttp-model` only: more code to own, but fits both platforms.
 - Decision: an own implementation, without a dependency on Ox.
@@ -74,7 +73,6 @@ Accepted.
 ## Consequences
 
 - Some peers that browsers or curl tolerate are refused, for example servers with an empty line before the status line.
-- A server cannot switch to another protocol yet; WebSockets need that.
 - HTTP/1.0 works, with one request per connection.
 - Trailers are checked and dropped; there is no way to read them.
 - `Transfer-Encoding` other than `chunked` is not supported; compression belongs into `Content-Encoding`.

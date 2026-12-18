@@ -37,7 +37,7 @@ class BodyLengthSpec extends munit.FunSuite {
   }
 
   test("refuses a length beyond the limit") {
-    val limits = HttpLimits(maxBody = Some(15))
+    val limits = HttpLimits(maxBodyBytes = Some(15))
     assertEquals(requestLength(limits, "Content-Length" -> "15"), BodyLength.Fixed(15))
     val status = intercept[HttpException](requestLength(limits, "Content-Length" -> "16")).status
     assertEquals(status, StatusCode.PayloadTooLarge)

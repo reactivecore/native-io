@@ -39,8 +39,11 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   /** Returns where the connection is in the exchange of a request and its response. */
   def state: State = current
 
-  /** Whether the connection may serve another request once the current response is finished. */
-  def isReusable: Boolean = keepsConnection
+  /**
+   * Whether the connection may serve another request once the current response is finished; `false` after a failed
+   * write.
+   */
+  def isReusable: Boolean = keepsConnection && output.isIntact
 
   /** Whether the body of the current request was read to its end; `true` before the first request. */
   def isBodyRead: Boolean = body.forall(_.isFinished)
@@ -54,11 +57,11 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
    *
    * @return
    *   whether bytes of a request arrived; `false` at the end of the connection, also of the client's direction, or when
-   *   the skipped body is longer than the `maxDrain` of the limits
+   *   the skipped body is longer than the `maxDrainBytes` of the limits
    * @throws java.net.SocketTimeoutException
    *   when the read deadline of the connection passes; this can be called again
    */
-  def awaitRequest(): Boolean = body.forall(_.drain(limits.maxDrain)) && !input.atEnd()
+  def awaitRequest(): Boolean = body.forall(_.drain(limits.maxDrainBytes)) && !input.atEnd()
 
   /**
    * Reads the next request, blocking until it arrives. Skips what is left of the previous request's body.
@@ -77,7 +80,7 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
    */
   def readRequest(): Option[Request] = {
     checkState(current == State.AwaitingRequest, "The previous response is not finished")
-    if (!keepsConnection || !awaitRequest()) {
+    if (!isReusable || !awaitRequest()) {
       keepsConnection = false
       None
     } else {
@@ -219,6 +222,7 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   }
 }
 
+/** Types of [[HttpServerConnection]]. */
 object HttpServerConnection {
 
   /** Where a server connection is in the exchange of a request and its response. */

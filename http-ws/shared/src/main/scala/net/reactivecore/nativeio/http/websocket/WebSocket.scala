@@ -21,8 +21,8 @@ final class WebSocket private (
     val subprotocol: Option[String],
     options: WebSocketOptions
 ) extends AutoCloseable {
-  private val reader   = new FrameReader(connection, masked = !client, options.maxFrame)
-  private val incoming = new IncomingFrames(options.maxMessage)
+  private val reader   = new FrameReader(connection, masked = !client, options.maxFrameBytes)
+  private val incoming = new IncomingFrames(options.maxMessageBytes)
   private val outgoing = new OutgoingFrames(new FrameWriter(connection, masked = client), () => end())
 
   // Whether a thread receives
@@ -71,6 +71,8 @@ final class WebSocket private (
    *   when `frame` has reserved bits, a control frame is longer than 125 bytes, or a close code is invalid
    * @throws java.io.IOException
    *   when the connection fails; it is closed then
+   * @throws InterruptedException
+   *   when the thread is interrupted while another thread sends
    */
   def send(frame: WebSocketFrame): Unit = {
     checkOpen()
@@ -89,6 +91,8 @@ final class WebSocket private (
    *
    * @throws IllegalArgumentException
    *   when `code` is invalid or `reason` is longer than 123 bytes in UTF-8; nothing is sent then
+   * @throws InterruptedException
+   *   when the thread is interrupted while waiting; the connection is closed then
    */
   def close(code: Int, reason: String): Unit = {
     val payload = OutgoingFrames.closePayload(code, reason)
@@ -187,23 +191,31 @@ final class WebSocket private (
   }
 }
 
+/** Opens [[WebSocket]]s as a client or a server. */
 object WebSocket {
 
   /**
    * Opens a WebSocket as a client: sends the handshake over `connection` and checks the server's answer.
    *
    * @param connection
-   *   the connection to the server, before any request; owned by the WebSocket afterwards
+   *   the connection to the server, before any request; owned by the WebSocket afterwards, and closed when this method
+   *   throws
    * @param host
    *   the value of the `Host` header
    * @param target
    *   the request target, such as `/chat`
    * @param subprotocols
    *   the subprotocols to offer, in order of preference
+   * @param options
+   *   limits and timeouts of the WebSocket
+   * @return
+   *   the open WebSocket
    * @throws net.reactivecore.nativeio.http.HttpException
    *   with the status of the response, when the server does not open the WebSocket
    * @throws java.io.IOException
    *   when the connection fails
+   * @throws InterruptedException
+   *   when the thread is interrupted
    */
   def connect(
       connection: Connection,
@@ -212,13 +224,19 @@ object WebSocket {
       subprotocols: Seq[String] = Nil,
       options: WebSocketOptions = WebSocketOptions()
   ): WebSocket = {
-    val http          = new HttpClientConnection(connection)
-    val (head, key)   = WebSocketHandshake.request(host, target, subprotocols)
-    http.writeRequest(head)
-    val response      = http.readResponse()
-    val subprotocol   = WebSocketHandshake.verify(response.head, key, subprotocols)
-    val afterResponse = new SwitchedConnection(response.body, connection)
-    new WebSocket(afterResponse, client = true, subprotocol, options)
+    try {
+      val http          = new HttpClientConnection(connection)
+      val (head, key)   = WebSocketHandshake.request(host, target, subprotocols)
+      http.writeRequest(head)
+      val response      = http.readResponse()
+      val subprotocol   = WebSocketHandshake.verify(response.head, key, subprotocols)
+      val afterResponse = new SwitchedConnection(response.body, connection)
+      new WebSocket(afterResponse, client = true, subprotocol, options)
+    } catch {
+      case e: Throwable =>
+        connection.close()
+        throw e
+    }
   }
 
   /**
@@ -228,6 +246,10 @@ object WebSocket {
    *   the connection after the response with status 101; owned by the WebSocket afterwards
    * @param subprotocol
    *   the subprotocol of the response
+   * @param options
+   *   limits and timeouts of the WebSocket
+   * @return
+   *   the open WebSocket
    */
   def server(
       connection: Connection,

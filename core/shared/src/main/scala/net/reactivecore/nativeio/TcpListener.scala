@@ -36,6 +36,7 @@ trait TcpListener extends AutoCloseable {
   def close(): Unit
 }
 
+/** Binds [[TcpListener]]s. */
 object TcpListener {
 
   /**
@@ -53,6 +54,8 @@ object TcpListener {
    *   when the address is in use
    * @throws java.net.UnknownHostException
    *   when `host` does not resolve
+   * @throws java.io.IOException
+   *   when the socket cannot be opened or configured
    */
   def bind(host: String, port: Int, options: ListenOptions = ListenOptions()): TcpListener = {
     TcpPlatform.bind(host, port, options)
@@ -65,16 +68,19 @@ object TcpListener {
  * @param reuseAddress
  *   allows binding while earlier connections of the address still linger (`SO_REUSEADDR`)
  * @param backlog
- *   length of the queue of connections not yet accepted; the operating system may limit it
+ *   length of the queue of connections not yet accepted, at least 1; the operating system may limit it
  * @param connection
  *   options of the accepted connections
  */
-case class ListenOptions(
+final case class ListenOptions(
     reuseAddress: Boolean = true,
     backlog: Int = ListenOptions.DefaultBacklog,
-    connection: ConnectionOptions = ConnectionOptions()
-)
+    connection: TcpOptions = TcpOptions()
+) {
+  require(backlog > 0, s"Backlog must be positive: $backlog")
+}
 
+/** Defaults of [[ListenOptions]]. */
 object ListenOptions {
 
   /** Default length of the queue of connections not yet accepted. */

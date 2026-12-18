@@ -24,7 +24,7 @@ private[nativeio] object Connector {
   def connectFirst(
       addresses: List[InetAddress],
       port: Int,
-      options: ConnectionOptions,
+      options: TcpOptions,
       deadline: Option[Deadline] = None
   ): TcpConnection = {
     attempt(addresses, port, options, deadline, failures = Nil)
@@ -34,7 +34,7 @@ private[nativeio] object Connector {
   private def attempt(
       addresses: List[InetAddress],
       port: Int,
-      options: ConnectionOptions,
+      options: TcpOptions,
       deadline: Option[Deadline],
       failures: List[IOException]
   ): TcpConnection = {

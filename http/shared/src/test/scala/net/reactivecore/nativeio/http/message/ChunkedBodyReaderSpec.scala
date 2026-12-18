@@ -64,8 +64,8 @@ class ChunkedBodyReaderSpec extends munit.FunSuite {
   }
 
   test("refuses a body beyond the limit") {
-    assertEquals(readBody(chunked, HttpLimits(maxBody = Some(16))), "hello, big world")
-    val status = intercept[HttpException](readBody(chunked, HttpLimits(maxBody = Some(15)))).status
+    assertEquals(readBody(chunked, HttpLimits(maxBodyBytes = Some(16))), "hello, big world")
+    val status = intercept[HttpException](readBody(chunked, HttpLimits(maxBodyBytes = Some(15)))).status
     assertEquals(status, StatusCode.PayloadTooLarge)
   }
 

@@ -25,7 +25,7 @@ class TcpListenerSpec extends munit.FunSuite {
 
   test("writes more than the socket buffers hold") {
     val payload = Array.tabulate[Byte](8 * 1024 * 1024)(_.toByte)
-    val options = ListenOptions(connection = ConnectionOptions(sendBufferSize = Some(4096)))
+    val options = ListenOptions(connection = TcpOptions(sendBufferSize = Some(4096)))
     withListener(options = options) { listener =>
       val server   = new Fork(Using.resource(listener.accept())(writeAll(_, payload)))
       val received = Using.resource(connect(listener))(readAll)

@@ -41,7 +41,7 @@ private[nativeio] object TcpPlatform {
     }
   }
 
-  def connect(address: InetSocketAddress, options: ConnectionOptions, deadline: Option[Deadline]): TcpConnection = {
+  def connect(address: InetSocketAddress, options: TcpOptions, deadline: Option[Deadline]): TcpConnection = {
     val family     = if (address.getAddress.isInstanceOf[Inet4Address]) AF_INET else AF_INET6
     val descriptor = new Descriptor(Sockets.open(family), poller)
     try {

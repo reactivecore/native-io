@@ -93,7 +93,7 @@ class HttpClientConnectionSpec extends munit.FunSuite {
 
   test("hands over the connection after 101, without a limit for the body") {
     val connection = new MemoryConnection("HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n\r\nother")
-    val http       = new HttpClientConnection(connection, HttpLimits(maxBody = Some(1)))
+    val http       = new HttpClientConnection(connection, HttpLimits(maxBodyBytes = Some(1)))
     http.writeRequest(get)
     val response   = http.readResponse()
     assertEquals(response.head.status, StatusCode.SwitchingProtocols)

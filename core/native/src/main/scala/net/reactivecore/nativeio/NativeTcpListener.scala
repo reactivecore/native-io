@@ -12,8 +12,7 @@ import scala.scalanative.posix.unistd
 import net.reactivecore.nativeio.poll.Interest
 import net.reactivecore.nativeio.posix.{AddressBuffer, Descriptor, Sockets}
 
-private[nativeio] final class NativeTcpListener(descriptor: Descriptor, options: ConnectionOptions)
-    extends TcpListener {
+private[nativeio] final class NativeTcpListener(descriptor: Descriptor, options: TcpOptions) extends TcpListener {
 
   val localAddress: InetSocketAddress = Sockets.localAddress(descriptor.fd)
 

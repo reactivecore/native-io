@@ -22,7 +22,7 @@ object Autobahn {
   val Agent: String = "rc-native-io"
 
   /** The limits of both peers. */
-  val Options: WebSocketOptions = WebSocketOptions(maxFrame = MaxMessage, maxMessage = MaxMessage)
+  val Options: WebSocketOptions = WebSocketOptions(maxFrameBytes = MaxMessage, maxMessageBytes = MaxMessage)
 
   /**
    * Runs a peer.

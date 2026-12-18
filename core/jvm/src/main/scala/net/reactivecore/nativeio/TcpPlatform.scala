@@ -40,7 +40,7 @@ private[nativeio] object TcpPlatform {
     }
   }
 
-  def connect(address: InetSocketAddress, options: ConnectionOptions, deadline: Option[Deadline]): TcpConnection = {
+  def connect(address: InetSocketAddress, options: TcpOptions, deadline: Option[Deadline]): TcpConnection = {
     val channel = SocketChannel.open()
     try {
       channel.configureBlocking(false)
@@ -67,7 +67,7 @@ private[nativeio] object TcpPlatform {
     case other                              => other
   }
 
-  def configure(channel: NetworkChannel, options: ConnectionOptions): Unit = {
+  def configure(channel: NetworkChannel, options: TcpOptions): Unit = {
     channel.setOption(StandardSocketOptions.TCP_NODELAY, Boolean.box(options.tcpNoDelay))
     channel.setOption(StandardSocketOptions.SO_KEEPALIVE, Boolean.box(options.keepAlive))
     options.sendBufferSize.foreach(size => channel.setOption(StandardSocketOptions.SO_SNDBUF, Int.box(size)))

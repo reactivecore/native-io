@@ -16,7 +16,7 @@ import net.reactivecore.nativeio.http.{HttpException, HttpLimits}
 private[message] final class ChunkedBodyReader(input: MessageInput, limits: HttpLimits) extends BodyReader {
   import ChunkedBodyReader._
 
-  private val trailers = new HeaderLines(input, limits.maxHeaders)
+  private val trailers = new HeaderLines(input, limits.maxHeadBytes)
 
   // Data of the current chunk, and the part to read once it is finished
   private var chunk: BodyReader = new FixedBodyReader(input, 0)
@@ -70,7 +70,7 @@ private[message] final class ChunkedBodyReader(input: MessageInput, limits: Http
     total += size
     BodyLength.checkLimit(total, limits)
     extensionsTotal += extensions.length
-    if (extensionsTotal > total + limits.maxHeaders) {
+    if (extensionsTotal > total + limits.maxHeadBytes) {
       throw new HttpException(StatusCode.BadRequest, "Chunk extensions longer than the body")
     }
     size

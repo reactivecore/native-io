@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets.ISO_8859_1
 
 import sttp.model.{Header, Method, StatusCode}
 
-import net.reactivecore.nativeio.http.{HttpException, HttpVersion, RequestHead, ResponseHead}
+import net.reactivecore.nativeio.http.{HttpException, HttpVersion, MemoryConnection, RequestHead, ResponseHead}
 
 class WebSocketHandshakeSpec extends munit.FunSuite {
   private val (request, key) = WebSocketHandshake.request("x", "/chat", Seq("v2", "v1"))
@@ -25,7 +25,7 @@ class WebSocketHandshakeSpec extends munit.FunSuite {
   }
 
   test("accepts the request of a client with the chosen subprotocol, which the client verifies") {
-    val response = WebSocketHandshake.accept(request, _.lastOption).toOption.get
+    val response = accepted(WebSocketHandshake.accept(request, _.lastOption))
     assertEquals(response.status, StatusCode.SwitchingProtocols)
     assertEquals(WebSocketHandshake.verify(response, key, Seq("v2", "v1")), Some("v1"))
   }
@@ -42,11 +42,11 @@ class WebSocketHandshakeSpec extends munit.FunSuite {
       replaced("Transfer-Encoding", Some("chunked"))
     )
     invalid.foreach(head =>
-      assertEquals(WebSocketHandshake.accept(head).left.map(_.status), Left(StatusCode.BadRequest))
+      assertEquals(WebSocketHandshake.accept(head), HandshakeAnswer.Refused(ResponseHead(StatusCode.BadRequest)))
     )
     assertEquals(
       WebSocketHandshake.accept(replaced("Sec-WebSocket-Version", Some("8"))),
-      Left(ResponseHead(StatusCode.UpgradeRequired, Seq(Header("Sec-WebSocket-Version", "13"))))
+      HandshakeAnswer.Refused(ResponseHead(StatusCode.UpgradeRequired, Seq(Header("Sec-WebSocket-Version", "13"))))
     )
   }
 
@@ -55,13 +55,25 @@ class WebSocketHandshakeSpec extends munit.FunSuite {
   }
 
   test("a client refuses a response that does not open the WebSocket") {
-    val accepted = WebSocketHandshake.accept(request).toOption.get
+    val response = accepted(WebSocketHandshake.accept(request))
     val refusals = Seq(
       ResponseHead(StatusCode.Forbidden),
-      accepted.copy(headers = accepted.headers.filterNot(_.is("Sec-WebSocket-Accept"))),
-      accepted.copy(headers = accepted.headers :+ Header("Sec-WebSocket-Protocol", "v3"))
+      response.copy(headers = response.headers.filterNot(_.is("Sec-WebSocket-Accept"))),
+      response.copy(headers = response.headers :+ Header("Sec-WebSocket-Protocol", "v3"))
     )
     refusals.foreach(response => intercept[HttpException](WebSocketHandshake.verify(response, key, Seq("v1"))))
+  }
+
+  test("a client closes the connection when the server does not open the WebSocket") {
+    val connection = new MemoryConnection("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+    intercept[HttpException](WebSocket.connect(connection, "x", "/chat"))
+    assert(connection.isClosed)
+  }
+
+  /** The response of an accepting `answer`. */
+  private def accepted(answer: HandshakeAnswer): ResponseHead = answer match {
+    case HandshakeAnswer.Accepted(response) => response
+    case refused                            => fail(s"Not accepted: $refused")
   }
 
   /** The client's request with the header `name` set to `value`, or without it. */

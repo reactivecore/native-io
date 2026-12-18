@@ -65,7 +65,7 @@ object Tls {
  * @param verification
  *   decides which server certificates are accepted
  */
-case class TlsClientOptions(verification: TlsVerification = TlsVerification.System)
+final case class TlsClientOptions(verification: TlsVerification = TlsVerification.System)
 
 /** Decides which server certificates are accepted. */
 enum TlsVerification {

@@ -17,13 +17,13 @@ private[http] object HeadReader {
     if (input.atEnd()) {
       None
     } else {
-      val line = input.readLine(limits.maxStartLine, StatusCode.UriTooLong)
+      val line = input.readLine(limits.maxStartLineBytes, StatusCode.UriTooLong)
       if (line.nonEmpty) {
         Some(parseRequestLine(line))
       } else if (input.atEnd()) {
         None
       } else {
-        Some(parseRequestLine(input.readLine(limits.maxStartLine, StatusCode.UriTooLong)))
+        Some(parseRequestLine(input.readLine(limits.maxStartLineBytes, StatusCode.UriTooLong)))
       }
     }
   }
@@ -40,7 +40,7 @@ private[http] object HeadReader {
 
   /** Reads the head of a response. */
   def readResponse(input: MessageInput, limits: HttpLimits): ResponseHead = {
-    val line = input.readLine(limits.maxStartLine, StatusCode.BadRequest)
+    val line = input.readLine(limits.maxStartLineBytes, StatusCode.BadRequest)
     line.split(" ", 3) match {
       case Array(version, status, _*) if status.length == 3 && Syntax.isDigits(status) && status.head != '0' =>
         ResponseHead(StatusCode(status.toInt), readHeaders(input, limits), parseVersion(version))
@@ -49,7 +49,7 @@ private[http] object HeadReader {
   }
 
   private def readHeaders(input: MessageInput, limits: HttpLimits): Seq[Header] = {
-    val lines = new HeaderLines(input, limits.maxHeaders)
+    val lines = new HeaderLines(input, limits.maxHeadBytes)
     Iterator.continually(lines.next()).takeWhile(_.isDefined).flatten.toList
   }
 

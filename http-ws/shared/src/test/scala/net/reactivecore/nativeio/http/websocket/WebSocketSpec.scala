@@ -87,7 +87,7 @@ class WebSocketSpec extends munit.FunSuite {
   /** A server's WebSocket that receives `frames` from a client. */
   private def server(frames: Frame*): (WebSocket, MemoryConnection) = {
     val connection = new MemoryConnection(Wire.encode(masked = true, frames*))
-    (WebSocket.server(connection, options = WebSocketOptions(maxMessage = 4)), connection)
+    (WebSocket.server(connection, options = WebSocketOptions(maxMessageBytes = 4)), connection)
   }
 
   /** The frames the server sent. */
