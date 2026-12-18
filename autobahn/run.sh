@@ -10,7 +10,6 @@ platform="${2:-}"
 server_port="${SERVER_PORT:-9002}"
 fuzzer_port="${FUZZER_PORT:-9001}"
 image="crossbario/autobahn-testsuite"
-main="net.reactivecore.nativeio.loadtest.Autobahn"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/tmp/autobahn"
@@ -19,12 +18,12 @@ mkdir -p "$out"
 
 case "$platform" in
   jvm)
-    sbt --batch loadtestJVM/loadtestClasspath
-    set -- java -cp "$(cat tmp/loadtest-classpath)" "$main"
+    sbt --batch autobahnJVM/classpathFile
+    set -- java -cp "$(cat tmp/rc-native-io-autobahn-classpath)" net.reactivecore.nativeio.autobahn.Autobahn
     ;;
   native)
-    sbt --batch "set LocalProject(\"loadtestNative\") / Compile / mainClass := Some(\"$main\"); loadtestNative/nativeLink"
-    set -- "$(find target/out -type f -path '*/rc-native-io-loadtest/rc-native-io-loadtest')"
+    sbt --batch autobahnNative/nativeLink
+    set -- "$(find target/out -type f -path '*/rc-native-io-autobahn/rc-native-io-autobahn')"
     ;;
   *)
     echo "usage: autobahn/run.sh server|client jvm|native" >&2
@@ -33,7 +32,7 @@ case "$platform" in
 esac
 
 docker_run() {
-  docker run --platform linux/amd64 -v "$out:/autobahn" "$@"
+  docker run --platform linux/amd64 -e PYTHONUNBUFFERED=1 -v "$out:/autobahn" "$@"
 }
 
 # Waits until $1 answers on port $2, or ends the script if process $3 ended.
@@ -50,6 +49,7 @@ await() {
 case "$side" in
   server)
     reports="$out/reports/servers"
+    rm -rf "$reports"
     cat > "$out/fuzzingclient.json" << EOF
 {
   "outdir": "/autobahn/reports/servers",
@@ -68,6 +68,7 @@ EOF
     ;;
   client)
     reports="$out/reports/clients"
+    rm -rf "$reports"
     cat > "$out/fuzzingserver.json" << EOF
 {
   "url": "ws://127.0.0.1:9001",
@@ -80,8 +81,14 @@ EOF
     container=$(docker_run -d --rm -p "$fuzzer_port:9001" "$image" \
       wstest -m fuzzingserver -s /autobahn/fuzzingserver.json)
     trap 'docker stop "$container" > /dev/null 2>&1 || true' EXIT
-    until curl -s -o /dev/null "http://127.0.0.1:$fuzzer_port/"; do sleep 0.5; done
-    "$@" client 127.0.0.1 "$fuzzer_port" 2>&1 | tee "$out/client-$platform.log"
+    until curl -s -o /dev/null "http://127.0.0.1:$fuzzer_port/"; do
+      if [ -z "$(docker ps -q --filter "id=$container")" ]; then
+        echo "The fuzzing server ended." >&2
+        exit 1
+      fi
+      sleep 0.5
+    done
+    "$@" client 127.0.0.1 "$fuzzer_port" > "$out/client-$platform.log" 2>&1
     ;;
   *)
     echo "usage: autobahn/run.sh server|client jvm|native" >&2

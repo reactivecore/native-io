@@ -1,4 +1,4 @@
-package net.reactivecore.nativeio.loadtest
+package net.reactivecore.nativeio.autobahn
 
 import scala.util.control.NonFatal
 
