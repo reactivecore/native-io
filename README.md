@@ -17,13 +17,16 @@ The Scala JVM backend is using regular Java NIO, Scala Native epoll (Linux) / kq
 
 sbt cross projects, each with `shared`, `jvm` and `native` directories as needed:
 
-| Module    | Content                            | Package                                    |
-|-----------|------------------------------------|--------------------------------------------|
-| `core`    | Connections, listener, TLS client  | `net.reactivecore.nativeio`                |
-| `http`    | HTTP Module                        | `net.reactivecore.nativeio.http`           |
-| `http-ws` | WebSockets for servers and clients | `net.reactivecore.nativeio.http.websocket` |
-| `server`  | HTTP server on Ox                  | `net.reactivecore.nativeio.http.server`    |
-| `tapir`   | Server for tapir endpoints         | `net.reactivecore.nativeio.tapir`          |
+| Module        | Content                            | Package                                    |
+|---------------|------------------------------------|--------------------------------------------|
+| `core`        | Connections, listener, TLS client  | `net.reactivecore.nativeio`                |
+| `http`        | HTTP Module                        | `net.reactivecore.nativeio.http`           |
+| `http-ws`     | WebSockets for servers and clients | `net.reactivecore.nativeio.http.websocket` |
+| `http-server` | HTTP server on Ox                  | `net.reactivecore.nativeio.http.server`    |
+| `tapir`       | Server for tapir endpoints         | `net.reactivecore.nativeio.tapir`          |
+
+All `native-io` artifacts of an application must have the same version: the modules share internals. Versions 0.x
+make no promise of binary compatibility.
 
 Design decisions are recorded in [docs/adr](docs/adr).
 

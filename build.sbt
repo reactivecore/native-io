@@ -35,8 +35,8 @@ lazy val root = rootProject
     core.native,
     http.jvm,
     http.native,
-    server.jvm,
-    server.native,
+    httpServer.jvm,
+    httpServer.native,
     httpWs.jvm,
     httpWs.native,
     tapir.jvm,
@@ -77,12 +77,12 @@ lazy val http = crossProject(JVMPlatform, NativePlatform)
     Test / fork := true
   )
 
-lazy val server = crossProject(JVMPlatform, NativePlatform)
+lazy val httpServer = crossProject(JVMPlatform, NativePlatform)
   .crossType(CrossType.Full)
-  .in(file("server"))
+  .in(file("http-server"))
   .dependsOn(http % "compile->compile;test->test")
   .settings(
-    name := "native-io-server",
+    name := "native-io-http-server",
     libraryDependencies ++= Seq(
       "com.softwaremill.ox" %% "core"  % "1.1.3",
       "org.scalameta"       %% "munit" % "1.3.6" % Test
@@ -95,7 +95,7 @@ lazy val server = crossProject(JVMPlatform, NativePlatform)
 lazy val httpWs = crossProject(JVMPlatform, NativePlatform)
   .crossType(CrossType.Full)
   .in(file("http-ws"))
-  .dependsOn(http % "compile->compile;test->test", server % "test->test")
+  .dependsOn(http % "compile->compile;test->test", httpServer % "test->test")
   .settings(
     name := "native-io-http-ws",
     libraryDependencies ++= Seq(
@@ -110,7 +110,7 @@ lazy val httpWs = crossProject(JVMPlatform, NativePlatform)
 lazy val tapir = crossProject(JVMPlatform, NativePlatform)
   .crossType(CrossType.Full)
   .in(file("tapir"))
-  .dependsOn(server % "compile->compile;test->test", httpWs)
+  .dependsOn(httpServer % "compile->compile;test->test", httpWs)
   .settings(
     name := "native-io-tapir",
     libraryDependencies ++= Seq(
