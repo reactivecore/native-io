@@ -17,7 +17,7 @@ import net.reactivecore.nativeio.http.HttpLimits
  * @param requestTimeout
  *   longest time of a request, from waiting for a connection to the end of the response body; `None` for no limit
  * @param connect
- *   options of new connections; their timeout applies within `requestTimeout`
+ *   options of new connections; their timeout covers the TLS handshake too, and applies within `requestTimeout`
  * @param tls
  *   options of `https` connections
  * @param limits

@@ -3,7 +3,7 @@ package net.reactivecore.nativeio.http.client
 import sttp.model.{Header, HeaderNames, Method, Uri}
 
 import net.reactivecore.nativeio.ByteWriter
-import net.reactivecore.nativeio.http.RequestHead
+import net.reactivecore.nativeio.http.{Heads, RequestHead}
 
 /**
  * A request of an [[HttpClient]].
@@ -23,6 +23,12 @@ final case class ClientRequest(
     headers: Seq[Header] = Nil,
     body: RequestBody = RequestBody.Empty
 ) {
+
+  /** Returns method, URI and headers, without user info and with the values of sensitive headers masked. */
+  override def toString: String = {
+    val shown = uri.copy(authority = uri.authority.map(_.copy(userInfo = None)))
+    s"${method.method} $shown${Heads.render(headers)}"
+  }
 
   /** Returns the request line and the headers as sent, except for the framing of the body. */
   private[client] def head: RequestHead = {

@@ -11,7 +11,7 @@ import scala.util.Using
 import sttp.model.{Header, Method, StatusCode, Uri}
 import sttp.model.Uri.UriContext
 
-import net.reactivecore.nativeio.{Fork, OpenSslServer, TlsClientOptions, TlsVerification}
+import net.reactivecore.nativeio.{ConnectOptions, Fork, OpenSslServer, TlsClientOptions, TlsVerification}
 import net.reactivecore.nativeio.Eventually.Options
 import net.reactivecore.nativeio.TestConnections.{readAll, withListener, writeAll}
 import net.reactivecore.nativeio.http.{HttpServerConnection, ResponseHead}
@@ -186,12 +186,32 @@ class HttpClientSpec extends munit.FunSuite {
       val port    = Using.resource(server.connect())(_.remoteAddress.getPort)
       val options = HttpClientOptions(tls = TlsClientOptions(TlsVerification.TrustedCertificates(certificate.pem)))
       Using.resource(new HttpClient(options)) { client =>
-        val result = new Fork(fetch(client, ClientRequest(Method.GET, uri"https://localhost:$port")))
+        val result = new Fork(client.send(ClientRequest(Method.GET, uri"https://localhost:$port")) { response =>
+          val text = new String(readAll(response.body))
+          Thread.currentThread().interrupt() // Must not lose the result
+          text
+        })
         server.awaitText(s"Host: localhost:$port\r\n\r\n")
         server.send("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nworld".getBytes)
         assertEquals(result.join(), Right("world"))
       }
     }
+  }
+
+  test("the connect timeout covers the TLS handshake") {
+    withListener() { listener =>
+      val options = HttpClientOptions(requestTimeout = None, connect = ConnectOptions(timeout = Some(50.millis)))
+      Using.resource(new HttpClient(options)) { client =>
+        val request = ClientRequest(Method.GET, uri"https://127.0.0.1:${listener.localAddress.getPort}")
+        val result  = new Fork(fetch(client, request)).join()
+        assert(result.left.exists(_.isInstanceOf[SocketTimeoutException]), result)
+      }
+    }
+  }
+
+  test("a request does not print credentials") {
+    val request = ClientRequest(Method.GET, uri"http://user:secret@host/a", Seq(Header("Authorization", "secret")))
+    assertEquals(request.toString, "GET http://host/a [Authorization: ***]")
   }
 
   test("rejects other URIs") {

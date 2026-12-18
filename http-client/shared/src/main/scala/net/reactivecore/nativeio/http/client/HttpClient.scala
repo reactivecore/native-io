@@ -51,7 +51,10 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
     attempt(Origin.of(request.uri), request.head, request.body, timeout.map(_.fromNow), handle, isRetry = false)
   }
 
-  /** Closes all connections, also those of running requests, which fail then. */
+  /**
+   * Closes all connections, also those of running requests, which fail then. A request that is still connecting fails
+   * once connecting ends.
+   */
   def close(): Unit = pool.close()
 
   @tailrec

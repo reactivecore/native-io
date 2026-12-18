@@ -23,8 +23,22 @@ private[client] final class PooledConnection(
   /** Returns how long ago the last request ended. */
   def idleTime: FiniteDuration = idleSince.fold(Duration.Zero)(Deadline.now - _)
 
-  /** Records the end of a request. */
-  def markIdle(): Unit = idleSince = Some(Deadline.now)
+  /** Whether the connection can take a request; not while the thread is interrupted, which it stays. */
+  def isReusable: Boolean = {
+    try {
+      http.isReusable
+    } catch {
+      case _: InterruptedException =>
+        Thread.currentThread().interrupt()
+        false
+    }
+  }
+
+  /** Records the end of a request and lifts its deadline. */
+  def markIdle(): Unit = {
+    idleSince = Some(Deadline.now)
+    setDeadline(None)
+  }
 
   /** Limits reads and writes. */
   def setDeadline(deadline: Option[Deadline]): Unit = {
@@ -46,15 +60,16 @@ private[client] object PooledConnection {
    *   when the server cannot be reached or the TLS handshake fails
    */
   def open(origin: Origin, deadline: Option[Deadline], options: HttpClientOptions): PooledConnection = {
-    val timeout    = (options.connect.timeout ++ deadline.map(_.timeLeft)).minOption
+    val limit      = (options.connect.timeout.map(_.fromNow) ++ deadline).minOption
+    val timeout    = limit.map(_.timeLeft)
     if (timeout.exists(_ <= Duration.Zero)) {
       throw Deadlines.expired()
     }
     val tcp        = TcpConnection.connect(origin.host, origin.port, options.connect.copy(timeout = timeout))
     val connection =
       if (origin.isSecure) {
-        tcp.readDeadline = deadline
-        tcp.writeDeadline = deadline
+        tcp.readDeadline = limit
+        tcp.writeDeadline = limit
         Tls.client(tcp, origin.host, options.tls)
       } else {
         tcp
@@ -90,18 +105,21 @@ private[client] object Origin {
    *   when `uri` is not an absolute `http` or `https` URI
    */
   def of(uri: Uri): Origin = {
-    val isSecure = uri.scheme.map(_.toLowerCase) match {
+    val isSecure = uri.scheme.map(lowerCase) match {
       case Some("http")  => false
       case Some("https") => true
       case _             => throw new IllegalArgumentException("The URI of a request needs the scheme http or https")
     }
-    val host     = encodedHost(uri).stripPrefix("[").stripSuffix("]").toLowerCase
+    val host     = lowerCase(encodedHost(uri).stripPrefix("[").stripSuffix("]"))
     require(host.nonEmpty, "The URI of a request needs a host")
     Origin(isSecure, host, uri.port.getOrElse(if (isSecure) HttpsPort else HttpPort))
   }
 
   /** Returns the value of the `Host` header for `uri`. */
   def hostHeader(uri: Uri): String = encodedHost(uri) + uri.port.fold("")(port => s":$port")
+
+  /** Returns `text` in lower case, whatever the default locale. */
+  private def lowerCase(text: String): String = text.map(_.toLower)
 
   /** Returns the host in ASCII, an IPv6 address in brackets. */
   private def encodedHost(uri: Uri): String = uri.authority.fold("")(_.hostSegment.encoded)

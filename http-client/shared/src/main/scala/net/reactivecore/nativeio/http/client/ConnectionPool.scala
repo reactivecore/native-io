@@ -49,7 +49,7 @@ private[client] final class ConnectionPool(options: HttpClientOptions) extends A
   def release(connection: PooledConnection): Unit = {
     locked {
       borrowed -= connection
-      if (!closed && connection.http.isReusable) {
+      if (!closed && connection.isReusable) {
         connection.markIdle()
         idle ::= connection
       } else {
@@ -59,7 +59,7 @@ private[client] final class ConnectionPool(options: HttpClientOptions) extends A
     }
   }
 
-  /** Closes all connections; later calls of `acquire` fail. */
+  /** Closes all connections; later calls of `acquire` fail, and running ones at the latest once they are connected. */
   def close(): Unit = {
     locked {
       closed = true
@@ -76,7 +76,7 @@ private[client] final class ConnectionPool(options: HttpClientOptions) extends A
     Deadlines.check(deadline)
     closeIdle { connection =>
       connection.idleTime >= options.idleTimeout ||
-      connection.origin == origin && (fresh || !connection.http.isReusable)
+      connection.origin == origin && (fresh || !connection.isReusable)
     }
     idle.find(_.origin == origin) match {
       case Some(connection)                            => Some(borrow(connection))
