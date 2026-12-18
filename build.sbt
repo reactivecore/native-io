@@ -75,7 +75,7 @@ lazy val core = crossProject(JVMPlatform, NativePlatform)
   .in(file("core"))
   .settings(
     name                                   := "native-io",
-    libraryDependencies += "org.scalameta" %% "munit" % "1.3.6" % Test
+    libraryDependencies += "org.scalameta" %% "munit" % "1.3.7" % Test
   )
   .jvmSettings(
     Test / fork := true
@@ -88,8 +88,8 @@ lazy val http = crossProject(JVMPlatform, NativePlatform)
   .settings(
     name := "native-io-http",
     libraryDependencies ++= Seq(
-      "com.softwaremill.sttp.model" %% "core"  % "1.9.0",
-      "org.scalameta"               %% "munit" % "1.3.6" % Test
+      "com.softwaremill.sttp.model" %% "core"  % "1.9.2",
+      "org.scalameta"               %% "munit" % "1.3.7" % Test
     )
   )
   .jvmSettings(
@@ -104,7 +104,7 @@ lazy val httpServer = crossProject(JVMPlatform, NativePlatform)
     name := "native-io-http-server",
     libraryDependencies ++= Seq(
       "com.softwaremill.ox" %% "core"  % "1.1.3",
-      "org.scalameta"       %% "munit" % "1.3.6" % Test
+      "org.scalameta"       %% "munit" % "1.3.7" % Test
     )
   )
   .jvmSettings(
@@ -119,7 +119,7 @@ lazy val httpWs = crossProject(JVMPlatform, NativePlatform)
     name := "native-io-http-ws",
     libraryDependencies ++= Seq(
       "com.softwaremill.sttp.shared" %% "ws"    % "1.6.0",
-      "org.scalameta"                %% "munit" % "1.3.6" % Test
+      "org.scalameta"                %% "munit" % "1.3.7" % Test
     )
   )
   .jvmSettings(
@@ -133,15 +133,15 @@ lazy val tapir = crossProject(JVMPlatform, NativePlatform)
   .settings(
     name := "native-io-tapir",
     libraryDependencies ++= Seq(
-      "com.softwaremill.sttp.tapir" %% "tapir-server"     % "1.14.3",
-      "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % "1.14.3" % Test,
-      "org.scalameta"               %% "munit"            % "1.3.6"  % Test
+      "com.softwaremill.sttp.tapir" %% "tapir-server"     % "1.14.5",
+      "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % "1.14.5" % Test,
+      "org.scalameta"               %% "munit"            % "1.3.7"  % Test
     )
   )
   .jvmSettings(
     Test / fork                                          := true,
     Test / envVars                                       := Map("LC_ALL" -> "C.UTF-8"),
-    libraryDependencies += "com.softwaremill.sttp.tapir" %% "tapir-server-tests" % "1.14.3" % Test
+    libraryDependencies += "com.softwaremill.sttp.tapir" %% "tapir-server-tests" % "1.14.5" % Test
   )
 
 // The server that loadtest/run.sh puts under load; not published.
@@ -152,7 +152,7 @@ lazy val loadtest = crossProject(JVMPlatform, NativePlatform)
   .settings(
     name                                                 := "native-io-loadtest",
     publish / skip                                       := true,
-    libraryDependencies += "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % "1.14.3"
+    libraryDependencies += "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % "1.14.5"
   )
   .jvmSettings(writesClasspath)
   .nativeSettings(
