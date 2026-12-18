@@ -66,8 +66,9 @@ lazy val root = rootProject
     autobahn.native
   )
   .settings(
-    name           := "native-io-root",
-    publish / skip := true
+    name               := "native-io-root",
+    publish / skip     := true,
+    sonaDeploymentName := s"${organization.value}:native-io:${version.value}"
   )
 
 lazy val core = crossProject(JVMPlatform, NativePlatform)
