@@ -28,7 +28,9 @@ lazy val root = rootProject
     tapir.jvm,
     tapir.native,
     loadtest.jvm,
-    loadtest.native
+    loadtest.native,
+    autobahn.jvm,
+    autobahn.native
   )
   .settings(
     name           := "rc-native-io-root",
@@ -119,14 +121,7 @@ lazy val loadtest = crossProject(JVMPlatform, NativePlatform)
     publish / skip                                       := true,
     libraryDependencies += "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % "1.14.3"
   )
-  .jvmSettings(
-    loadtestClasspath := Def.uncached {
-      val converter = fileConverter.value
-      val jars      = (Runtime / fullClasspathAsJars).value.map(jar => converter.toPath(jar.data))
-      val file      = (LocalRootProject / baseDirectory).value / "tmp" / "loadtest-classpath"
-      IO.write(file, jars.mkString(java.io.File.pathSeparator))
-    }
-  )
+  .jvmSettings(writesClasspath)
   .nativeSettings(
     nativeConfig ~= {
       _.withMode(scala.scalanative.build.Mode.releaseFast)
@@ -134,7 +129,29 @@ lazy val loadtest = crossProject(JVMPlatform, NativePlatform)
     }
   )
 
-lazy val loadtestClasspath = taskKey[Unit]("Writes the runtime classpath of the load test server to tmp/")
+// The peers that autobahn/run.sh tests with the Autobahn test suite; not published.
+lazy val autobahn = crossProject(JVMPlatform, NativePlatform)
+  .crossType(CrossType.Pure)
+  .in(file("autobahn"))
+  .dependsOn(tapir)
+  .settings(
+    name           := "rc-native-io-autobahn",
+    publish / skip := true
+  )
+  .jvmSettings(writesClasspath)
+  .nativeSettings(
+    nativeConfig ~= (_.withMode(scala.scalanative.build.Mode.releaseFast))
+  )
+
+lazy val classpathFile = taskKey[Unit]("Writes the runtime classpath to tmp/<name>-classpath")
+
+// Writes the runtime classpath of a program for its run script
+lazy val writesClasspath = classpathFile := Def.uncached {
+  val converter = fileConverter.value
+  val jars      = (Runtime / fullClasspathAsJars).value.map(jar => converter.toPath(jar.data))
+  val file      = (LocalRootProject / baseDirectory).value / "tmp" / s"${name.value}-classpath"
+  IO.write(file, jars.mkString(java.io.File.pathSeparator))
+}
 
 addCommandAlias("lint", "scalafmtAll; scalafmtSbt")
 addCommandAlias("lintCheck", "scalafmtCheckAll; scalafmtSbtCheck")

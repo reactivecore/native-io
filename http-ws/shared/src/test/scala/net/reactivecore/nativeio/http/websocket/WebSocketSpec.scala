@@ -38,6 +38,7 @@ class WebSocketSpec extends munit.FunSuite {
       Seq(frame(Opcode.Text, "Ã("))                                                   -> CloseCode.InvalidPayload,
       Seq(frame(Opcode.Text, "í \u0080"))                                             -> CloseCode.InvalidPayload,
       Seq(frame(Opcode.Text, "Ã", fin = false), frame(Opcode.Continuation, ""))       -> CloseCode.InvalidPayload,
+      Seq(frame(Opcode.Text, "í¿¿"))                                                  -> CloseCode.InvalidPayload,
       Seq(frame(Opcode.Close, "\u0003"))                                              -> CloseCode.ProtocolError,
       Seq(frame(Opcode.Close, "\u0003í"))                                             -> CloseCode.ProtocolError,
       Seq(frame(Opcode.Close, "\u0003èÿ"))                                            -> CloseCode.InvalidPayload,

@@ -95,6 +95,14 @@ Results on Linux aarch64 in Docker (4 CPUs, 7.7 GiB), `GET /hello` with a JSON r
 | JVM      |      10 000 |     60 s |     48 355 |  232 ms |  415 ms |         29 |                  865 MiB | none   |
 | Native   |      10 000 |     60 s |     31 659 |  300 ms |  859 ms |         24 |                1 096 MiB | none   |
 
+## Autobahn test suite
+
+`autobahn/run.sh server|client jvm|native` runs the [Autobahn test suite](https://github.com/crossbario/autobahn-testsuite)
+with Docker against the programs of the `autobahn` module: a tapir echo endpoint, or an echo client of `http-ws`. It
+prints the cases per behaviour and fails if one failed; reports go to `tmp/autobahn/`. The compression cases (12.\*,
+13.\*) are left out (#21). The image is built for amd64 only; under emulation, a case with a 0.5 s limit fails now and
+then.
+
 ## Third-party material
 
 Licenses are in [docs/licenses](docs/licenses).
