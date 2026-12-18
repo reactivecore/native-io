@@ -73,6 +73,9 @@ docker run --rm -v "$PWD":/src:ro rc-native-io-builder \
   sh -c 'cp -r /src /work && cd /work && rm -rf target project/target tmp && sbt --server --batch "lintCheck; test"'
 ```
 
+On GitHub, `.github/workflows/ci.yml` runs the same on Linux. A pushed tag `vX.Y.Z` publishes version `X.Y.Z` to Maven
+Central (`release.yml`, secrets `PGP_SECRET`, `SONATYPE_USERNAME`, `SONATYPE_PASSWORD`).
+
 ## Load test
 
 `loadtest/run.sh jvm|native` starts the server of the `loadtest` module, puts it under load with

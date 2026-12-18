@@ -17,6 +17,25 @@ ThisBuild / scalaVersion := "3.9.0"
 ThisBuild / organization := "net.reactivecore"
 ThisBuild / version      := artefactVersion
 
+ThisBuild / description := "Direct-style networking library for Scala and Scala Native"
+ThisBuild / licenses    := List(License.Apache2)
+ThisBuild / homepage    := Some(url("https://github.com/reactivecore/native-io"))
+ThisBuild / scmInfo     := Some(
+  ScmInfo(url("https://github.com/reactivecore/native-io"), "scm:git:git@github.com:reactivecore/native-io.git")
+)
+ThisBuild / developers  := List(
+  Developer(
+    id = "nob13",
+    name = "Norbert Schultz",
+    email = "norbert.schultz@reactivecore.de",
+    url = url("https://www.reactivecore.de")
+  )
+)
+ThisBuild / publishTo   := {
+  if (isSnapshot.value) Some("central-snapshots" at "https://central.sonatype.com/repository/maven-snapshots/")
+  else localStaging.value
+}
+
 ThisBuild / scalacOptions ++= Seq(
   "-deprecation",
   "-feature",
