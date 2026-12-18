@@ -30,6 +30,18 @@ make no promise of binary compatibility.
 
 Design decisions are recorded in [docs/adr](docs/adr).
 
+## Usage
+
+The artifacts are on Maven Central; `%%%` picks the JVM or Scala Native one:
+
+```scala
+libraryDependencies ++= Seq(
+  "net.reactivecore" %%% "native-io-tapir" % "<version>"
+)
+```
+
+The other modules are `native-io`, `native-io-http`, `native-io-http-ws` and `native-io-http-server`.
+
 ## Example
 
 A tapir endpoint on the JVM or Scala Native, with logic in direct style:
