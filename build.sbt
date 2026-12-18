@@ -128,6 +128,7 @@ lazy val loadtest = crossProject(JVMPlatform, NativePlatform)
     }
   )
   .nativeSettings(
+    Compile / mainClass := Some("net.reactivecore.nativeio.loadtest.LoadTestServer"),
     nativeConfig ~= {
       _.withMode(scala.scalanative.build.Mode.releaseFast)
         .withGarbageCollectorConfig(_.withMaxHeapSize(scala.scalanative.build.MemorySize.gb(1)))
