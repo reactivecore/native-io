@@ -15,6 +15,7 @@ sbt cross projects, each with `shared`, `jvm` and `native` directories as needed
 | `core` | Connections, listener, TLS client | `net.reactivecore.nativeio` |
 | `http` | HTTP/1.1 for servers and clients, multipart bodies | `net.reactivecore.nativeio.http` |
 | `server` | HTTP server on Ox | `net.reactivecore.nativeio.http.server` |
+| `http-ws` | WebSockets for servers and clients | `net.reactivecore.nativeio.http.websocket` |
 | `tapir` | Server for tapir endpoints | `net.reactivecore.nativeio.tapir` |
 
 Design decisions are recorded in [docs/adr](docs/adr).

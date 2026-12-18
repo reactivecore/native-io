@@ -2,6 +2,7 @@ package net.reactivecore.nativeio.http.server
 
 import java.net.InetSocketAddress
 
+import net.reactivecore.nativeio.Connection
 import net.reactivecore.nativeio.http.{BodyWriter, Request, ResponseHead}
 
 /** Answers the requests of an [[HttpServer]]; called by many threads at once. */
@@ -9,7 +10,8 @@ trait HttpHandler {
 
   /**
    * Answers one request. Runs on its own virtual thread, which is interrupted when the client disconnects after the
-   * request body was read to its end, or when the server stops.
+   * request body was read to its end, or when the server stops; see [[ResponseSender.switchProtocols]] for a handler
+   * that switches protocols.
    *
    * An exception before the response is sent, or returning without one, answers with `500 Internal Server Error`; an
    * exception after the response has started closes the connection.
@@ -66,4 +68,19 @@ trait ResponseSender {
    *   when a response was started before
    */
   def start(head: ResponseHead): BodyWriter
+
+  /**
+   * Answers with `101 Switching Protocols` and hands the connection over to another protocol, without deadlines. The
+   * handler keeps it until it returns; a client disconnect no longer interrupts it, a stopping server does at once.
+   *
+   * @param head
+   *   the response, with status 101 and the headers of the new protocol
+   * @return
+   *   the connection in the new protocol; closed when the handler returns
+   * @throws IllegalArgumentException
+   *   when the status of `head` is not 101; nothing is sent then
+   * @throws IllegalStateException
+   *   when a response was started before, or the request body is not read to the end
+   */
+  def switchProtocols(head: ResponseHead): Connection
 }

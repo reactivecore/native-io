@@ -157,6 +157,28 @@ class HttpServerConnectionSpec extends munit.FunSuite {
     assertEquals(text, "405 \r\nContent-Length: 0\r\n\r\n")
   }
 
+  test("switches protocols with the bytes after the request, in pieces of any size") {
+    val switch = ResponseHead(StatusCode.SwitchingProtocols, Seq(Header("Upgrade", "x")))
+    MemoryConnection.cutEverywhere(s"${get}next protocol") { connection =>
+      val http     = new HttpServerConnection(connection)
+      http.readRequest()
+      val switched = http.switchProtocols(switch)
+      writeAll(switched, "answer".getBytes)
+      assertEquals(new String(readAll(switched)), "next protocol")
+      assertEquals(connection.written, "HTTP/1.1 101 \r\nUpgrade: x\r\n\r\nanswer")
+      assertEquals(http.state, HttpServerConnection.State.Switched)
+      assert(!http.isReusable)
+    }
+  }
+
+  test("switches protocols only with status 101 and after the request body") {
+    val http    = new HttpServerConnection(new MemoryConnection(post))
+    val request = http.readRequest().get
+    intercept[IllegalStateException](http.switchProtocols(ResponseHead(StatusCode.SwitchingProtocols)))
+    readAll(request.body)
+    intercept[IllegalArgumentException](http.switchProtocols(ok))
+  }
+
   test("does not complete a response after an interrupted write") {
     val connection = new MemoryConnection(get + get)
     val http       = new HttpServerConnection(connection)

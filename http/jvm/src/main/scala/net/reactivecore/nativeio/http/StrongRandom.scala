@@ -1,9 +1,9 @@
-package net.reactivecore.nativeio.http.multipart
+package net.reactivecore.nativeio.http
 
 import java.security.SecureRandom
 
 /** Bytes from a cryptographically strong random generator. */
-private[multipart] object StrongRandom {
+private[http] object StrongRandom {
   private val random = new SecureRandom()
 
   /** Returns `count` random bytes. */

@@ -4,6 +4,7 @@ import java.io.{IOException, InputStream}
 
 import sttp.model.{Header, StatusCode}
 
+import net.reactivecore.nativeio.Connection
 import net.reactivecore.nativeio.http.{BodyWriter, ResponseHead}
 import net.reactivecore.nativeio.http.server.ResponseSender
 
@@ -32,6 +33,7 @@ class ResponseBodySpec extends munit.FunSuite {
   private object UnusedSender extends ResponseSender {
     def write(head: ResponseHead, body: Array[Byte]): Unit = fail("unexpected complete response")
     def start(head: ResponseHead): BodyWriter              = UnusedWriter
+    def switchProtocols(head: ResponseHead): Connection    = fail("unexpected switch of protocols")
   }
 
   /** A writer the tests never reach. */

@@ -4,6 +4,8 @@ import java.io.IOException
 
 import sttp.model.{Header, HeaderNames}
 
+import net.reactivecore.nativeio.http.StrongRandom
+
 /** Boundaries and `Content-Disposition` headers of multipart bodies, see RFC 2046 and RFC 7578. */
 object Multipart {
 

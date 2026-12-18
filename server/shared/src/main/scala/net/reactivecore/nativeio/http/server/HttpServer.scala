@@ -28,8 +28,9 @@ final class HttpServer private (listener: TcpListener, options: HttpServerOption
   val localAddress: InetSocketAddress = listener.localAddress
 
   /**
-   * Stops gracefully: accepts no further connections, closes idle ones, and lets running requests finish within the
-   * `shutdownTimeout` of [[HttpServerOptions]] before interrupting them. Returns once all connections are closed.
+   * Stops gracefully: accepts no further connections, closes idle ones, interrupts handlers that switched protocols,
+   * and lets running requests finish within the `shutdownTimeout` of [[HttpServerOptions]] before interrupting them.
+   * Returns once all connections are closed.
    *
    * @throws InterruptedException
    *   when the thread is interrupted while waiting; the server goes on stopping
@@ -47,7 +48,7 @@ final class HttpServer private (listener: TcpListener, options: HttpServerOption
     try {
       supervised {
         acceptAll()
-        connections.forEach(_.closeIfIdle())
+        connections.forEach(_.stopIfIdle())
         slots.tryAcquire(options.maxConnections, options.shutdownTimeout.toNanos, TimeUnit.NANOSECONDS)
       }
     } finally {
