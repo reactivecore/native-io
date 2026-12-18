@@ -9,7 +9,7 @@ import sttp.model.StatusCode
  * client asked for.
  *
  * @param status
- *   the status a server answers a request with for this failure, also when a client received such a response; the
- *   status of the response when it does not grant the request
+ *   the status a server answers such a message with, also when a client received it; the response's own status when a
+ *   valid response does not grant the request
  */
 class HttpException(val status: StatusCode, message: String) extends IOException(message)
