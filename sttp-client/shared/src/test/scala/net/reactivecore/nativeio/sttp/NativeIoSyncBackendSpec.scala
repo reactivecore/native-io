@@ -93,6 +93,15 @@ class NativeIoSyncBackendSpec extends munit.FunSuite {
     }
   }
 
+  test("a compressed response fails unless decompression is disabled") {
+    val head = ResponseHead(StatusCode.Ok, Seq(Header(HeaderNames.ContentEncoding, "gzip")))
+    withBackend((_, _, response) => response.write(head, "zipped".getBytes)) { (backend, server) =>
+      val request = basicRequest.get(server)
+      intercept[SttpClientException.ReadException](request.send(backend))
+      assertEquals(request.disableAutoDecompression.send(backend).body, Right("zipped"))
+    }
+  }
+
   test("readTimeout ends a request without an answer") {
     val answer = new CountDownLatch(1)
     withBackend((_, _, _) => awaitOpen(answer)) { (backend, server) =>

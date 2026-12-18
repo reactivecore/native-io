@@ -1,23 +1,26 @@
 package net.reactivecore.nativeio.sttp
 
+import java.io.UnsupportedEncodingException
 import scala.concurrent.duration.FiniteDuration
 
 import sttp.capabilities.Effect
 import sttp.client4.{GenericRequest, Response, SttpClientException, SyncBackend}
 import sttp.client4.wrappers.FollowRedirectsBackend
-import sttp.model.{Header, HeaderNames, RequestMetadata, ResponseMetadata, StatusText}
+import sttp.model._
 import sttp.shared.Identity
 
 import net.reactivecore.nativeio.http
+import net.reactivecore.nativeio.http.ResponseHead
 import net.reactivecore.nativeio.http.client.{ClientRequest, HttpClient, HttpClientOptions}
 
 /**
  * Creates sttp backends that send requests with an [[HttpClient]].
  *
  * The `readTimeout` of a request limits the whole exchange, in place of the client's `requestTimeout`. Compression is
- * not supported: responses are asked for uncompressed unless the request has `disableAutoDecompression`, and a request
- * with `compressRequestBody` fails with an `UnsupportedOperationException`. Responses are read into memory, except for
- * those saved to a file.
+ * not supported: unless the request has `disableAutoDecompression`, it asks for an uncompressed response and fails with
+ * a `SttpClientException.ReadException` when the response is compressed all the same. A request with
+ * `compressRequestBody` fails with an `UnsupportedOperationException`. Responses are read into memory, except for those
+ * saved to a file.
  */
 object NativeIoSyncBackend {
 
@@ -83,7 +86,24 @@ private final class NativeIoSyncBackend(client: HttpClient, closesClient: Boolea
     }
   }
 
+  /**
+   * Checks that `received` needs no decompression.
+   *
+   * @throws java.io.UnsupportedEncodingException
+   *   when it has a compressed body that `request` wants to be decompressed
+   */
+  private def checkEncoding(request: GenericRequest[?, ?], received: ResponseHead): Unit = {
+    val isEmpty = request.method == Method.HEAD ||
+      received.status == StatusCode.NoContent || received.status == StatusCode.NotModified
+    if (request.options.decompressResponseBody && !isEmpty) {
+      received.header(HeaderNames.ContentEncoding).filterNot(_.equalsIgnoreCase("identity")).foreach { encoding =>
+        throw new UnsupportedEncodingException(s"Unsupported encoding: $encoding")
+      }
+    }
+  }
+
   private def receive[T](request: GenericRequest[T, ?], received: http.Response): Response[T] = {
+    checkEncoding(request, received.head)
     val status                = received.head.status
     val text                  = StatusText.default(status).getOrElse("")
     val metadata              = ResponseMetadata(status, text, received.head.headers)
