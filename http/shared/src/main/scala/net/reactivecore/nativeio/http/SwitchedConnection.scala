@@ -4,7 +4,10 @@ import scala.concurrent.duration.Deadline
 
 import net.reactivecore.nativeio.{ByteReader, Connection}
 
-/** `connection` after a switch of protocols: reads from `input`, which holds what the HTTP layer received ahead. */
+/**
+ * `connection` after a switch of protocols. Reads through `input`, which returns what the HTTP layer read ahead and
+ * then reads from `connection`; everything else goes to `connection` directly.
+ */
 private[http] final class SwitchedConnection(input: ByteReader, connection: Connection) extends Connection {
 
   def read(buffer: Array[Byte], offset: Int, length: Int): Int = input.read(buffer, offset, length)
