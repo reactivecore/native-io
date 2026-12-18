@@ -1,6 +1,6 @@
 package net.reactivecore.nativeio.http
 
-import java.io.EOFException
+import java.io.{EOFException, IOException}
 
 import scala.annotation.tailrec
 
@@ -37,13 +37,19 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
   private var responseBody: Option[BodyReader] = None
 
   /**
-   * Whether another request may be sent: the last response is read to the end, the server keeps the connection, and it
-   * has sent nothing beyond that response.
+   * Whether another request may be sent: the last request was sent and its response read to the end, the server keeps
+   * the connection, and it has neither sent anything beyond that response nor closed the connection. Never blocks.
    */
-  def isReusable: Boolean = {
-    val exchangeFinished = requestFinished && responseBody.forall(_.isFinished)
+  def isReusable: Boolean = takesRequest && !connection.isReadable
+
+  /** Whether the messages so far allow another request. */
+  private def takesRequest: Boolean = {
+    val exchangeFinished = requestFinished && output.isIntact && responseBody.forall(_.isFinished)
     state == HttpClientConnection.State.Ready && keepsConnection && exchangeFinished && !input.hasBuffered
   }
+
+  /** Whether received bytes wait in the buffer of the connection. */
+  private[http] def hasBuffered: Boolean = input.hasBuffered
 
   /**
    * Writes a complete request. Adds `Content-Length` if there is a body or the method usually has one.
@@ -55,9 +61,9 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
    * @throws IllegalArgumentException
    *   when `head` is invalid or its `Content-Length` differs from the length of `body`; nothing is sent then
    * @throws IllegalStateException
-   *   when the connection is not reusable
+   *   when the last exchange is not finished or was the last one of the connection
    * @throws java.io.IOException
-   *   when the connection fails
+   *   when the connection fails or the server has closed it
    */
   def writeRequest(head: RequestHead, body: Array[Byte] = Array.emptyByteArray): Unit = {
     val declared = Framing.declaredLength(head)
@@ -79,9 +85,9 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
    * @throws IllegalArgumentException
    *   when `head` is invalid, or has HTTP/1.0 without a `Content-Length`; nothing is sent then
    * @throws IllegalStateException
-   *   when the connection is not reusable
+   *   when the last exchange is not finished or was the last one of the connection
    * @throws java.io.IOException
-   *   when the connection fails
+   *   when the connection fails or the server has closed it
    */
   def startRequest(head: RequestHead): BodyWriter = {
     Framing.declaredLength(head) match {
@@ -96,6 +102,9 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
    * Reads the response to the last request, blocking until it arrives. Skips interim responses (1xx) except 101; after
    * that one, the body is everything the server sends in the new protocol.
    *
+   * Works also after writing the request failed or stopped early: a server may answer before it reads the whole body,
+   * such as with `413`.
+   *
    * @return
    *   the response; its body has to be read to the end before the next request
    * @throws HttpException
@@ -103,7 +112,8 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
    * @throws java.net.SocketTimeoutException
    *   when a deadline of the connection passes; this can be called again if the response had not begun
    * @throws java.io.EOFException
-   *   when the connection ends before or within the response
+   *   when the connection ends before or within the response; a failure to send the rest of the request is suppressed
+   *   in it
    * @throws IllegalStateException
    *   when no response is outstanding
    */
@@ -111,7 +121,26 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
     if (state != HttpClientConnection.State.AwaitingResponse) {
       throw new IllegalStateException("There is no request without a response")
     }
-    output.flush()
+    val writeFailure =
+      try {
+        output.flush()
+        None
+      } catch {
+        case e: IOException => Some(e)
+      }
+    try {
+      readFinalResponse()
+    } catch {
+      case e: IOException =>
+        writeFailure.foreach(e.addSuppressed)
+        throw e
+    }
+  }
+
+  /** Closes the underlying connection. */
+  def close(): Unit = connection.close()
+
+  private def readFinalResponse(): Response = {
     if (input.atEnd()) {
       throw new EOFException("Connection ended before the response")
     }
@@ -127,12 +156,12 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
     new Response(head, body)
   }
 
-  /** Closes the underlying connection. */
-  def close(): Unit = connection.close()
-
   private def start(head: RequestHead, length: BodyLength, addsHeader: Boolean): BodyWriter = {
-    if (!isReusable) {
+    if (!takesRequest) {
       throw new IllegalStateException("The connection cannot take another request")
+    }
+    if (connection.isReadable) {
+      throw new IOException("The server closed the connection or sent bytes before the request")
     }
     require(head.headers(HeaderNames.Host).size == 1, "A request needs one Host header")
     val framing = if (addsHeader) Framing.header(length) else None

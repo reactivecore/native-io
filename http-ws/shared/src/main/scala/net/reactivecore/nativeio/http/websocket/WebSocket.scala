@@ -230,7 +230,7 @@ object WebSocket {
       http.writeRequest(head)
       val response      = http.readResponse()
       val subprotocol   = WebSocketHandshake.verify(response.head, key, subprotocols)
-      val afterResponse = new SwitchedConnection(response.body, connection)
+      val afterResponse = new SwitchedConnection(response.body, () => http.hasBuffered, connection)
       new WebSocket(afterResponse, client = true, subprotocol, options)
     } catch {
       case e: Throwable =>

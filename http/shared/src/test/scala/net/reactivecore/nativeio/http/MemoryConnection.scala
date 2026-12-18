@@ -37,6 +37,9 @@ final class MemoryConnection(pieces: String*) extends Connection {
     }
   }
 
+  /** Whether the connection is closed; the pieces count as answers that arrive only after a write. */
+  def isReadable: Boolean = closed
+
   /** Lets the next read fail with a `SocketTimeoutException`. */
   def timeOutNextRead(): Unit = timesOutRead = true
 

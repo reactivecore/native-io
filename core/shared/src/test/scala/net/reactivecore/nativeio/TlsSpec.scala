@@ -121,6 +121,18 @@ class TlsSpec extends munit.FunSuite {
     }
   }
 
+  test("is readable while plain text waits or once the peer is gone, not while idle") {
+    withClient("-quiet") { (server, client) =>
+      assert(!client.isReadable)
+      server.send("x".getBytes)
+      awaitReadable(client)
+      assertEquals(new String(readExactly(client, 1)), "x")
+      assert(!client.isReadable)
+      server.close()
+      awaitReadable(client)
+    }
+  }
+
   test("a connection cut off without a goodbye throws TlsException") {
     withClient("-quiet") { (server, client) =>
       server.send("partial".getBytes)

@@ -1,5 +1,6 @@
 package net.reactivecore.nativeio
 
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.channels.SocketChannel
@@ -15,6 +16,9 @@ private[nativeio] final class JvmTcpConnection(val channel: SocketChannel) exten
   @volatile var readDeadline: Option[Deadline]  = None
   @volatile var writeDeadline: Option[Deadline] = None
 
+  // Used by reads and `isReadable`, which never run at once
+  private val readAhead = new ReadAhead()
+
   def read(buffer: Array[Byte], offset: Int, length: Int): Int = {
     val target = ByteBuffer.wrap(buffer, offset, length)
     if (length == 0) {
@@ -22,12 +26,26 @@ private[nativeio] final class JvmTcpConnection(val channel: SocketChannel) exten
     } else {
       val deadline = readDeadline
       TcpPlatform.checkUsable(channel, deadline)
-      var count    = channel.read(target)
-      while (count == 0) {
-        TcpPlatform.poller.await(channel, Interest.Read, deadline)
-        count = channel.read(target)
+      if (!readAhead.isEmpty) {
+        readAhead.take(buffer, offset)
+      } else {
+        var count = channel.read(target)
+        while (count == 0) {
+          TcpPlatform.poller.await(channel, Interest.Read, deadline)
+          count = channel.read(target)
+        }
+        count
       }
-      count
+    }
+  }
+
+  def isReadable: Boolean = {
+    try {
+      !channel.isOpen || readAhead.fill((buffer, offset, length) =>
+        channel.read(ByteBuffer.wrap(buffer, offset, length))
+      )
+    } catch {
+      case _: IOException => true
     }
   }
 

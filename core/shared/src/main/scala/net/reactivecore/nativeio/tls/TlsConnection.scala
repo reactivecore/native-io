@@ -1,12 +1,13 @@
 package net.reactivecore.nativeio.tls
 
+import java.io.IOException
 import java.nio.channels.ClosedChannelException
 import java.util.Objects
 import java.util.concurrent.locks.ReentrantLock
 import scala.annotation.tailrec
 import scala.concurrent.duration.Deadline
 
-import net.reactivecore.nativeio.{Connection, Deadlines, TlsException}
+import net.reactivecore.nativeio.{Connection, Deadlines, ReadAhead, TlsException}
 
 /**
  * Runs a TLS engine over `connection`.
@@ -22,6 +23,9 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
   // Guarded by the engine's monitor
   private var released                      = false
   private var failure: Option[TlsException] = None
+
+  // Guarded by readLock
+  private val readAhead = new ReadAhead()
 
   // Guarded by writeLock
   private var output = OutputState.Open
@@ -55,7 +59,21 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
       locked(readLock) {
         checkOpen()
         Deadlines.check(readDeadline)
-        decrypt(buffer, offset, length)
+        if (readAhead.isEmpty) {
+          decrypt(buffer, offset, length, waits = true)
+        } else {
+          readAhead.take(buffer, offset)
+        }
+      }
+    }
+  }
+
+  def isReadable: Boolean = {
+    locked(readLock) {
+      try {
+        readAhead.fill(decrypt(_, _, _, waits = false))
+      } catch {
+        case _: IOException => true
       }
     }
   }
@@ -98,14 +116,22 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
     }
   }
 
+  /**
+   * Decrypts into `buffer`, receiving from the peer as needed.
+   *
+   * @param waits
+   *   whether to wait for the peer; without, returns `0` when nothing can be decrypted from what has arrived
+   * @return
+   *   the number of decrypted bytes, or `-1` at the peer's goodbye
+   */
   @tailrec
-  private def decrypt(buffer: Array[Byte], offset: Int, length: Int): Int = {
+  private def decrypt(buffer: Array[Byte], offset: Int, length: Int, waits: Boolean): Int = {
     val count = withEngine(_.decrypt(buffer, offset, length))
-    if (count != 0) {
+    if (count != 0 || !(waits || connection.isReadable)) {
       count
     } else {
       receive("The connection ended without a TLS goodbye; data may be missing")
-      decrypt(buffer, offset, length)
+      decrypt(buffer, offset, length, waits)
     }
   }
 
@@ -158,7 +184,7 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
       val bytes = engine.synchronized(engine.takeOutput())
       connection.write(bytes, 0, bytes.length)
     } catch {
-      case e: java.io.IOException => cause.addSuppressed(e)
+      case e: IOException => cause.addSuppressed(e)
     }
   }
 
