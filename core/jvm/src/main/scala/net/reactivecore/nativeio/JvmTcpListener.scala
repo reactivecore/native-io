@@ -9,8 +9,7 @@ import scala.concurrent.duration.Deadline
 
 import net.reactivecore.nativeio.poll.Interest
 
-private[nativeio] final class JvmTcpListener(channel: ServerSocketChannel, options: ConnectionOptions)
-    extends TcpListener {
+private[nativeio] final class JvmTcpListener(channel: ServerSocketChannel, options: TcpOptions) extends TcpListener {
 
   val localAddress: InetSocketAddress = channel.getLocalAddress.asInstanceOf[InetSocketAddress]
 

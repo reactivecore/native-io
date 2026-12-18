@@ -24,7 +24,7 @@ trait HttpServerEvents {
   def acceptFailed(failure: Throwable): Unit = failure.printStackTrace()
 
   /**
-   * Reports a connection closed right after it was accepted, as the server serves the most connections it may.
+   * Reports a connection closed right after it was accepted while the server serves the most connections it may.
    *
    * @param client
    *   address of the client

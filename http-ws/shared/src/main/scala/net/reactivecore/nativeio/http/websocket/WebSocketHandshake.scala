@@ -27,21 +27,19 @@ object WebSocketHandshake {
    * @throws IllegalArgumentException
    *   when `choose` picks a subprotocol the client did not offer
    */
-  def accept(
-      request: RequestHead,
-      choose: Seq[String] => Option[String] = _ => None
-  ): Either[ResponseHead, ResponseHead] = {
+  def accept(request: RequestHead, choose: Seq[String] => Option[String] = _ => None): HandshakeAnswer = {
     val keys = request.headers(HeaderNames.SecWebSocketKey)
     if (request.method != Method.GET || request.version != HttpVersion.Http11 || hasBody(request)) {
-      Left(ResponseHead(StatusCode.BadRequest))
+      HandshakeAnswer.Refused(ResponseHead(StatusCode.BadRequest))
     } else if (
       !hasToken(request, HeaderNames.Upgrade, Upgrade) || !hasToken(request, HeaderNames.Connection, Connect)
     ) {
-      Left(ResponseHead(StatusCode.BadRequest))
+      HandshakeAnswer.Refused(ResponseHead(StatusCode.BadRequest))
     } else if (request.headers(HeaderNames.SecWebSocketVersion) != Seq(Version)) {
-      Left(ResponseHead(StatusCode.UpgradeRequired, Seq(Header(HeaderNames.SecWebSocketVersion, Version))))
+      val supported = Seq(Header(HeaderNames.SecWebSocketVersion, Version))
+      HandshakeAnswer.Refused(ResponseHead(StatusCode.UpgradeRequired, supported))
     } else if (keys.size != 1 || !Try(Base64.getDecoder.decode(keys.head)).toOption.exists(_.length == KeyBytes)) {
-      Left(ResponseHead(StatusCode.BadRequest))
+      HandshakeAnswer.Refused(ResponseHead(StatusCode.BadRequest))
     } else {
       val offered = tokens(request, HeaderNames.SecWebSocketProtocol, lower = false)
       val chosen  = choose(offered)
@@ -51,7 +49,7 @@ object WebSocketHandshake {
         Header(HeaderNames.Connection, "Upgrade"),
         Header(HeaderNames.SecWebSocketAccept, acceptValue(keys.head))
       ) ++ chosen.map(Header(HeaderNames.SecWebSocketProtocol, _))
-      Right(ResponseHead(StatusCode.SwitchingProtocols, headers))
+      HandshakeAnswer.Accepted(ResponseHead(StatusCode.SwitchingProtocols, headers))
     }
   }
 
@@ -120,4 +118,24 @@ object WebSocketHandshake {
 
   /** The value RFC 6455 appends to a key before hashing it. */
   private val Guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+}
+
+/** The answer of [[WebSocketHandshake.accept]] to a request to open a WebSocket. */
+enum HandshakeAnswer {
+
+  /**
+   * Accepts the request.
+   *
+   * @param response
+   *   the response with status 101
+   */
+  case Accepted(response: ResponseHead)
+
+  /**
+   * Refuses the request.
+   *
+   * @param response
+   *   the response to send instead of opening the WebSocket
+   */
+  case Refused(response: ResponseHead)
 }

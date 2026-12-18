@@ -101,6 +101,7 @@ final class HttpServer private (listener: TcpListener, options: HttpServerOption
   }
 }
 
+/** Starts [[HttpServer]]s. */
 object HttpServer {
 
   /**

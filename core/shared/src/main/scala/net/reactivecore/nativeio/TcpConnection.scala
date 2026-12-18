@@ -50,15 +50,15 @@ object TcpConnection {
  *   longest time to look up the host and to try all its addresses, of which one that does not answer takes all that is
  *   left; `None` leaves it to the operating system
  */
-case class ConnectOptions(
-    connection: ConnectionOptions = ConnectionOptions(),
+final case class ConnectOptions(
+    connection: TcpOptions = TcpOptions(),
     timeout: Option[FiniteDuration] = None
 ) {
   require(timeout.forall(_ > Duration.Zero), s"Timeout must be positive: $timeout")
 }
 
 /**
- * Configures a TCP connection.
+ * Configures the socket of a TCP connection.
  *
  * @param tcpNoDelay
  *   sends small writes at once instead of collecting them (`TCP_NODELAY`)
@@ -69,7 +69,7 @@ case class ConnectOptions(
  * @param receiveBufferSize
  *   bytes of the receive buffer; `None` keeps the operating system's default
  */
-case class ConnectionOptions(
+final case class TcpOptions(
     tcpNoDelay: Boolean = true,
     keepAlive: Boolean = false,
     sendBufferSize: Option[Int] = None,

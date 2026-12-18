@@ -56,6 +56,8 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
    *   when `head` is invalid or its `Content-Length` differs from the length of `body`; nothing is sent then
    * @throws IllegalStateException
    *   when the connection is not reusable
+   * @throws java.io.IOException
+   *   when the connection fails
    */
   def writeRequest(head: RequestHead, body: Array[Byte] = Array.emptyByteArray): Unit = {
     val declared = Framing.declaredLength(head)
@@ -78,6 +80,8 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
    *   when `head` is invalid, or has HTTP/1.0 without a `Content-Length`; nothing is sent then
    * @throws IllegalStateException
    *   when the connection is not reusable
+   * @throws java.io.IOException
+   *   when the connection fails
    */
   def startRequest(head: RequestHead): BodyWriter = {
     Framing.declaredLength(head) match {
@@ -115,7 +119,7 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
     val head       = readFinalHead(HttpClientConnection.MaxInterimResponses)
     val length     = BodyLength.ofResponse(method, head, limits)
     val tunnel     = BodyLength.startsTunnel(method, head.status)
-    val bodyLimits = if (tunnel) limits.copy(maxBody = None) else limits
+    val bodyLimits = if (tunnel) limits.copy(maxBodyBytes = None) else limits
     val body       = BodyReader(input, length, bodyLimits)
     responseBody = Some(body)
     keepsConnection &&= length != BodyLength.UntilEnd && Framing.keepsConnection(head, head.version)

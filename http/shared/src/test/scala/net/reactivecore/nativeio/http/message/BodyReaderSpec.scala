@@ -36,7 +36,7 @@ class BodyReaderSpec extends munit.FunSuite {
   }
 
   test("refuses a body until the end beyond the limit") {
-    val limits = HttpLimits(maxBody = Some(5))
+    val limits = HttpLimits(maxBodyBytes = Some(5))
     assertEquals(new String(readAll(reader("hello", BodyLength.UntilEnd, limits))), "hello")
     val status = intercept[HttpException](readAll(reader("hello!", BodyLength.UntilEnd, limits))).status
     assertEquals(status, StatusCode.PayloadTooLarge)

@@ -7,7 +7,7 @@ import sttp.model.{Header, Method, StatusCode}
 import net.reactivecore.nativeio.http._
 
 class HeadReaderSpec extends munit.FunSuite {
-  private val limits = HttpLimits(maxStartLine = 40, maxHeaders = 40)
+  private val limits = HttpLimits(maxStartLineBytes = 40, maxHeadBytes = 40)
 
   test("reads a request head") {
     MemoryConnection.cutEverywhere("POST /a?b=%20c HTTP/1.1\r\nHost: x\r\nA: b\r\n\r\n") { connection =>
@@ -67,8 +67,8 @@ class HeadReaderSpec extends munit.FunSuite {
   }
 
   test("accepts heads up to the limits and refuses longer ones") {
-    val path   = "/" * (limits.maxStartLine - "GET  HTTP/1.0".length)
-    val filler = "x" * (limits.maxHeaders - "A: \r\n".length)
+    val path   = "/" * (limits.maxStartLineBytes - "GET  HTTP/1.0".length)
+    val filler = "x" * (limits.maxHeadBytes - "A: \r\n".length)
     assert(readRequest(s"GET $path HTTP/1.0\r\nA: $filler\r\n\r\n").isDefined)
     assertEquals(refusedStatus(s"GET /$path HTTP/1.0\r\n\r\n"), StatusCode.UriTooLong)
     assertEquals(refusedStatus(s"GET / HTTP/1.0\r\nA: x$filler\r\n\r\n"), StatusCode.RequestHeaderFieldsTooLarge)

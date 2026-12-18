@@ -11,7 +11,7 @@ import sttp.tapir.server.model.ServerResponse
 
 import net.reactivecore.nativeio.http.{RequestHead, ResponseHead}
 import net.reactivecore.nativeio.http.server.{HttpHandler, ResponseSender}
-import net.reactivecore.nativeio.http.websocket.WebSocketHandshake
+import net.reactivecore.nativeio.http.websocket.{HandshakeAnswer, WebSocketHandshake}
 
 /** Answers the requests of an HTTP server with tapir endpoints. */
 object NativeIoSyncServerInterpreter {
@@ -74,8 +74,8 @@ object NativeIoSyncServerInterpreter {
   ): Unit = {
     val subprotocol = head.header(HeaderNames.SecWebSocketProtocol)
     WebSocketHandshake.accept(request, offered => subprotocol.filter(offered.contains)) match {
-      case Left(refusal)   => body.send(refusal, response)
-      case Right(accepted) =>
+      case HandshakeAnswer.Refused(refusal)   => body.send(refusal, response)
+      case HandshakeAnswer.Accepted(accepted) =>
         val own = head.headers.filterNot(header =>
           header.is(HeaderNames.SecWebSocketProtocol) ||
             accepted.header(header.name).isDefined

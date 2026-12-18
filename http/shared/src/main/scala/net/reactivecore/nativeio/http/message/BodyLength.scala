@@ -69,8 +69,8 @@ private[http] object BodyLength {
 
   /** Throws when a body of `bytes` exceeds the limit. */
   def checkLimit(bytes: Long, limits: HttpLimits): Unit = {
-    if (limits.maxBody.exists(bytes > _)) {
-      throw new HttpException(StatusCode.PayloadTooLarge, s"Body longer than ${limits.maxBody.mkString} bytes")
+    if (limits.maxBodyBytes.exists(bytes > _)) {
+      throw new HttpException(StatusCode.PayloadTooLarge, s"Body longer than ${limits.maxBodyBytes.mkString} bytes")
     }
   }
 

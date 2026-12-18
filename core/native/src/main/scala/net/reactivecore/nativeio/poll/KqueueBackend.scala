@@ -15,7 +15,6 @@ private[nativeio] final class KqueueBackend extends PollBackend[Int] {
   private val events    = stdlib.malloc(eventSize * NativePolling.MaxEvents.toUSize)
 
   def arm(handle: Int, read: Boolean, write: Boolean): Unit = {
-    // Scala Native 0.5.13 allocates only 2 bytes for `stackalloc[Byte](eventSize * 2.toUSize)`
     val size                   = eventSize * 2.toUSize
     val changes                = stackalloc[Byte](size)
     var count                  = 0

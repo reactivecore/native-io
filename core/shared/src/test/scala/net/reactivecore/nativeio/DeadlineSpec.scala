@@ -106,7 +106,7 @@ class DeadlineSpec extends munit.FunSuite {
     withListener() { listener =>
       val addresses = List(InetAddress.getByName("127.0.0.1"))
       val port      = listener.localAddress.getPort
-      assertTimesOut(Connector.connectFirst(addresses, port, ConnectionOptions(), passed()))
+      assertTimesOut(Connector.connectFirst(addresses, port, TcpOptions(), passed()))
     }
   }
 

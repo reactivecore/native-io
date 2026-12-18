@@ -22,7 +22,7 @@ class HttpServerConnectionSpec extends munit.FunSuite {
   }
 
   test("skips a body the handler did not read") {
-    val http = new HttpServerConnection(new MemoryConnection(post + get), HttpLimits(maxDrain = 5))
+    val http = new HttpServerConnection(new MemoryConnection(post + get), HttpLimits(maxDrainBytes = 5))
     http.readRequest()
     http.writeResponse(ok)
     assertEquals(http.readRequest().map(_.head.method.method), Some("GET"))
@@ -43,7 +43,7 @@ class HttpServerConnectionSpec extends munit.FunSuite {
   }
 
   test("ends the connection when too much of the body is unread") {
-    val http = new HttpServerConnection(new MemoryConnection(post + get), HttpLimits(maxDrain = 4))
+    val http = new HttpServerConnection(new MemoryConnection(post + get), HttpLimits(maxDrainBytes = 4))
     http.readRequest()
     http.writeResponse(ok)
     assert(http.readRequest().isEmpty)
@@ -205,7 +205,7 @@ class HttpServerConnectionSpec extends munit.FunSuite {
   test("answers a request with a refused body and ends the connection") {
     val chunked    = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
     val connection = new MemoryConnection(chunked + get)
-    val http       = new HttpServerConnection(connection, HttpLimits(maxBody = Some(4)))
+    val http       = new HttpServerConnection(connection, HttpLimits(maxBodyBytes = Some(4)))
     val request    = http.readRequest().get
     val refused    = intercept[HttpException](readAll(request.body))
     http.writeResponse(ResponseHead(refused.status))

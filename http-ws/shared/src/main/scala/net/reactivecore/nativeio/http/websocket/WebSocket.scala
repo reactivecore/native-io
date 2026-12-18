@@ -21,8 +21,8 @@ final class WebSocket private (
     val subprotocol: Option[String],
     options: WebSocketOptions
 ) extends AutoCloseable {
-  private val reader   = new FrameReader(connection, masked = !client, options.maxFrame)
-  private val incoming = new IncomingFrames(options.maxMessage)
+  private val reader   = new FrameReader(connection, masked = !client, options.maxFrameBytes)
+  private val incoming = new IncomingFrames(options.maxMessageBytes)
   private val outgoing = new OutgoingFrames(new FrameWriter(connection, masked = client), () => end())
 
   // Whether a thread receives

@@ -24,7 +24,7 @@ class TcpConnectionSpec extends munit.FunSuite {
 
   test("accepted and opened connections probe idle peers when told to") {
     Seq(true, false).foreach { keepAlive =>
-      val options = ConnectionOptions(keepAlive = keepAlive)
+      val options = TcpOptions(keepAlive = keepAlive)
       withListener(options = ListenOptions(connection = options)) { listener =>
         Using.Manager { use =>
           val port   = listener.localAddress.getPort
@@ -48,9 +48,8 @@ class TcpConnectionSpec extends munit.FunSuite {
   test("tries the addresses of a host in order until one accepts") {
     withListener() { listener =>
       val addresses = List(InetAddress.getByName("::1"), InetAddress.getByName("127.0.0.1"))
-      Using.resource(Connector.connectFirst(addresses, listener.localAddress.getPort, ConnectionOptions())) {
-        connection =>
-          assertEquals(connection.remoteAddress.getAddress, InetAddress.getByName("127.0.0.1"))
+      Using.resource(Connector.connectFirst(addresses, listener.localAddress.getPort, TcpOptions())) { connection =>
+        assertEquals(connection.remoteAddress.getAddress, InetAddress.getByName("127.0.0.1"))
       }
     }
   }
@@ -58,7 +57,7 @@ class TcpConnectionSpec extends munit.FunSuite {
   test("throws the last failure with the earlier ones suppressed") {
     val port      = withListener()(_.localAddress.getPort)
     val addresses = List.fill(2)(InetAddress.getByName("127.0.0.1"))
-    val failure   = intercept[ConnectException](Connector.connectFirst(addresses, port, ConnectionOptions()))
+    val failure   = intercept[ConnectException](Connector.connectFirst(addresses, port, TcpOptions()))
     assertEquals(failure.getSuppressed.length, 1)
   }
 

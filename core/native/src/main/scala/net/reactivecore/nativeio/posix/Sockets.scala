@@ -12,7 +12,7 @@ import scala.scalanative.posix.sys.socket._
 import scala.scalanative.posix.unistd
 import scala.scalanative.unsafe._
 
-import net.reactivecore.nativeio.ConnectionOptions
+import net.reactivecore.nativeio.TcpOptions
 
 /** Creates and configures non-blocking TCP sockets. */
 private[nativeio] object Sockets {
@@ -55,7 +55,7 @@ private[nativeio] object Sockets {
     }
   }
 
-  def configure(fd: Int, options: ConnectionOptions): Unit = {
+  def configure(fd: Int, options: TcpOptions): Unit = {
     setOption(fd, level = IPPROTO_TCP, name = TCP_NODELAY, value = if (options.tcpNoDelay) 1 else 0)
     setOption(fd, level = SOL_SOCKET, name = SO_KEEPALIVE, value = if (options.keepAlive) 1 else 0)
     options.sendBufferSize.foreach(size => setOption(fd, level = SOL_SOCKET, name = SO_SNDBUF, value = size))

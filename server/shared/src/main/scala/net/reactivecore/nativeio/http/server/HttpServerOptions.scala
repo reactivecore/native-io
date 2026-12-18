@@ -2,7 +2,7 @@ package net.reactivecore.nativeio.http.server
 
 import scala.concurrent.duration._
 
-import net.reactivecore.nativeio.{ConnectionOptions, ListenOptions}
+import net.reactivecore.nativeio.{ListenOptions, TcpOptions}
 import net.reactivecore.nativeio.http.HttpLimits
 
 /**
@@ -36,7 +36,7 @@ import net.reactivecore.nativeio.http.HttpLimits
  * @param events
  *   receives what happens in the server
  */
-case class HttpServerOptions(
+final case class HttpServerOptions(
     host: String = "0.0.0.0",
     port: Int = HttpServerOptions.DefaultPort,
     maxConnections: Int = HttpServerOptions.DefaultMaxConnections,
@@ -53,6 +53,7 @@ case class HttpServerOptions(
   require(maxConnections > 0, s"Most connections must be positive: $maxConnections")
 }
 
+/** Defaults of [[HttpServerOptions]]. */
 object HttpServerOptions {
 
   /** Default TCP port. */
@@ -74,7 +75,7 @@ object HttpServerOptions {
   val DefaultResponseTimeout: FiniteDuration = 30.seconds
 
   /** Default options of the listener: accepted connections with `SO_KEEPALIVE`. */
-  val DefaultListen: ListenOptions = ListenOptions(connection = ConnectionOptions(keepAlive = true))
+  val DefaultListen: ListenOptions = ListenOptions(connection = TcpOptions(keepAlive = true))
 
   /** Default time a handler runs before a client disconnect interrupts it. */
   val DefaultDisconnectWatchDelay: FiniteDuration = 1.second
