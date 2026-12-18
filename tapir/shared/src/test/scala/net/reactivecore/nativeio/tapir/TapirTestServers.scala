@@ -2,6 +2,7 @@ package net.reactivecore.nativeio.tapir
 
 import scala.util.Using
 
+import sttp.capabilities.WebSockets
 import sttp.model.{Header, Method, StatusCode}
 import sttp.shared.Identity
 import sttp.tapir.server.ServerEndpoint
@@ -16,7 +17,7 @@ object TapirTestServers {
 
   /** Runs `body` with a server for `endpoints` on a free port, which stops gracefully afterwards. */
   def withEndpoints[A](
-      endpoints: List[ServerEndpoint[OxStreams, Identity]],
+      endpoints: List[ServerEndpoint[OxStreams & WebSockets, Identity]],
       options: NativeIoSyncServerOptions = NativeIoSyncServerOptions.default
   )(body: HttpServer => A): A = {
     TestServers.withServer(TestServers.options())(NativeIoSyncServerInterpreter(endpoints, options))(body)

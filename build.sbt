@@ -94,7 +94,7 @@ lazy val httpWs = crossProject(JVMPlatform, NativePlatform)
 lazy val tapir = crossProject(JVMPlatform, NativePlatform)
   .crossType(CrossType.Full)
   .in(file("tapir"))
-  .dependsOn(server % "compile->compile;test->test")
+  .dependsOn(server % "compile->compile;test->test", httpWs)
   .settings(
     name := "rc-native-io-tapir",
     libraryDependencies ++= Seq(

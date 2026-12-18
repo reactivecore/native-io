@@ -1,5 +1,6 @@
 package net.reactivecore.nativeio.tapir
 
+import sttp.capabilities.WebSockets
 import sttp.model.{HeaderNames, StatusCode}
 import sttp.monad.{IdentityMonad, MonadError}
 import sttp.shared.Identity
@@ -8,8 +9,9 @@ import sttp.tapir.server.interceptor.RequestResult
 import sttp.tapir.server.interpreter.{BodyListener, PrepareServerEndpoints, ServerInterpreter}
 import sttp.tapir.server.model.ServerResponse
 
-import net.reactivecore.nativeio.http.ResponseHead
+import net.reactivecore.nativeio.http.{RequestHead, ResponseHead}
 import net.reactivecore.nativeio.http.server.{HttpHandler, ResponseSender}
+import net.reactivecore.nativeio.http.websocket.WebSocketHandshake
 
 /** Answers the requests of an HTTP server with tapir endpoints. */
 object NativeIoSyncServerInterpreter {
@@ -26,15 +28,15 @@ object NativeIoSyncServerInterpreter {
    *   the handler, for an [[net.reactivecore.nativeio.http.server.HttpServer]]
    */
   def apply(
-      endpoints: List[ServerEndpoint[OxStreams, Identity]],
+      endpoints: List[ServerEndpoint[OxStreams & WebSockets, Identity]],
       options: NativeIoSyncServerOptions = NativeIoSyncServerOptions.default
   ): HttpHandler = {
     given MonadError[Identity]                 = IdentityMonad
     given BodyListener[Identity, ResponseBody] = TapirBodyListener
-    val interpreter                            = new ServerInterpreter[OxStreams, Identity, ResponseBody, OxStreams](
+    val interpreter                            = new ServerInterpreter[OxStreams & WebSockets, Identity, ResponseBody, OxStreams](
       PrepareServerEndpoints(endpoints),
       new TapirRequestBody(options.createFile, options.deleteFile),
-      new TapirToResponseBody(),
+      new TapirToResponseBody(options.webSocket),
       options.interceptors,
       options.deleteFile
     )
@@ -43,7 +45,7 @@ object NativeIoSyncServerInterpreter {
         case Left(_)             => response.write(ResponseHead(StatusCode.BadRequest))
         case Right(tapirRequest) =>
           interpreter(tapirRequest) match {
-            case RequestResult.Response(result, _) => send(result, response)
+            case RequestResult.Response(result, _) => send(request.head, result, response)
             case RequestResult.Failure(_)          => response.write(ResponseHead(StatusCode.NotFound))
           }
       }
@@ -51,11 +53,34 @@ object NativeIoSyncServerInterpreter {
   }
 
   /** Sends `result`; the connection chooses the `Transfer-Encoding`. */
-  private def send(result: ServerResponse[ResponseBody], response: ResponseSender): Unit = {
+  private def send(request: RequestHead, result: ServerResponse[ResponseBody], response: ResponseSender): Unit = {
     val head = ResponseHead(result.code, result.headers.filterNot(_.is(HeaderNames.TransferEncoding)))
     result.body match {
-      case None       => response.write(head)
-      case Some(body) => body.send(head, response)
+      case None                         => response.write(head)
+      case Some(body) if body.webSocket => openWebSocket(request, head, body, response)
+      case Some(body)                   => body.send(head, response)
+    }
+  }
+
+  /**
+   * Answers a WebSocket handshake: refuses an invalid one, or accepts it with the endpoint's headers and subprotocol
+   * and runs the WebSocket.
+   */
+  private def openWebSocket(
+      request: RequestHead,
+      head: ResponseHead,
+      body: ResponseBody,
+      response: ResponseSender
+  ): Unit = {
+    val subprotocol = head.header(HeaderNames.SecWebSocketProtocol)
+    WebSocketHandshake.accept(request, offered => subprotocol.filter(offered.contains)) match {
+      case Left(refusal)   => response.write(refusal)
+      case Right(accepted) =>
+        val own = head.headers.filterNot(header =>
+          header.is(HeaderNames.SecWebSocketProtocol) ||
+            accepted.header(header.name).isDefined
+        )
+        body.send(accepted.copy(headers = accepted.headers ++ own), response)
     }
   }
 }

@@ -36,6 +36,8 @@ val hello = endpoint.get.in("hello").in(query[String]("name")).out(stringBody).h
 `start()` runs the server in the current Ox scope instead; it stops at once when the scope ends.
 
 Streaming bodies are Ox flows: `streamBinaryBody(OxStreams)(…)`, and `serverSentEventsBody` for server-sent events.
+A WebSocket endpoint, `webSocketBody[…](OxStreams)`, answers with a pipe `Flow[REQ] => Flow[RESP]`; its limits are
+the `webSocket` options of `NativeIoSyncServerOptions`.
 File bodies of requests and file parts of multipart requests are written to temporary files, which are deleted once
 the request is answered; `createFile` and `deleteFile` of `NativeIoSyncServerOptions` change how.
 

@@ -52,6 +52,20 @@ Accepted.
   - Interrupt the handler at once; the WebSocket answers an interrupt with a close frame (1001, going away).
 - Decision: interrupt at once.
 
+### 6. Where does a tapir endpoint with a WebSocket body answer the handshake?
+
+- Options:
+  - In the response body, which then needs the request: every response body gets an argument only WebSockets use.
+  - In the interpreter, which has the request: a WebSocket body is marked as such and gets the accepting head.
+- Decision: in the interpreter, as tapir's Netty server does in its handler.
+
+### 7. When does tapir learn that a WebSocket response is complete?
+
+- Options:
+  - When the WebSocket ends: metrics and logs of a long-lived WebSocket appear only at its end.
+  - When the protocol is switched, as with tapir's Netty server.
+- Decision: when the protocol is switched.
+
 ## Consequences
 
 - The disconnect watcher stops before a switch; afterwards the protocol on the connection notices a disconnect.
