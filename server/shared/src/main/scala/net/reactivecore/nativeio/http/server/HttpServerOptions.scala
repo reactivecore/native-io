@@ -2,7 +2,7 @@ package net.reactivecore.nativeio.http.server
 
 import scala.concurrent.duration._
 
-import net.reactivecore.nativeio.ListenOptions
+import net.reactivecore.nativeio.{ConnectionOptions, ListenOptions}
 import net.reactivecore.nativeio.http.HttpLimits
 
 /**
@@ -21,7 +21,8 @@ import net.reactivecore.nativeio.http.HttpLimits
  * @param bodyTimeout
  *   longest time to read a request body, from the end of its head; `None` for no limit
  * @param responseTimeout
- *   longest time to write a response, from the end of the request head; `None` for no limit
+ *   longest time to write a response, from the end of the request head; `None` for no limit. Neither this nor
+ *   `bodyTimeout` limits a connection after a switch of protocols.
  * @param disconnectWatchDelay
  *   how long a handler runs before a client disconnect interrupts it; before, a disconnect shows up only when the
  *   handler reads the request body or writes the response
@@ -30,7 +31,8 @@ import net.reactivecore.nativeio.http.HttpLimits
  * @param limits
  *   limits of received requests
  * @param listen
- *   options of the listener and the accepted connections
+ *   options of the listener and the accepted connections; by default, an accepted connection whose peer is gone ends
+ *   after the keep-alive probes of the operating system, also after a switch of protocols
  * @param events
  *   receives what happens in the server
  */
@@ -40,12 +42,12 @@ case class HttpServerOptions(
     maxConnections: Int = HttpServerOptions.DefaultMaxConnections,
     idleTimeout: FiniteDuration = HttpServerOptions.DefaultIdleTimeout,
     headTimeout: FiniteDuration = HttpServerOptions.DefaultHeadTimeout,
-    bodyTimeout: Option[FiniteDuration] = None,
-    responseTimeout: Option[FiniteDuration] = None,
+    bodyTimeout: Option[FiniteDuration] = Some(HttpServerOptions.DefaultBodyTimeout),
+    responseTimeout: Option[FiniteDuration] = Some(HttpServerOptions.DefaultResponseTimeout),
     disconnectWatchDelay: FiniteDuration = HttpServerOptions.DefaultDisconnectWatchDelay,
     shutdownTimeout: FiniteDuration = HttpServerOptions.DefaultShutdownTimeout,
     limits: HttpLimits = HttpLimits(),
-    listen: ListenOptions = ListenOptions(),
+    listen: ListenOptions = HttpServerOptions.DefaultListen,
     events: HttpServerEvents = HttpServerEvents
 ) {
   require(maxConnections > 0, s"Most connections must be positive: $maxConnections")
@@ -64,6 +66,15 @@ object HttpServerOptions {
 
   /** Default longest time to read a request head. */
   val DefaultHeadTimeout: FiniteDuration = 30.seconds
+
+  /** Default longest time to read a request body. */
+  val DefaultBodyTimeout: FiniteDuration = 30.seconds
+
+  /** Default longest time to write a response. */
+  val DefaultResponseTimeout: FiniteDuration = 30.seconds
+
+  /** Default options of the listener: accepted connections with `SO_KEEPALIVE`. */
+  val DefaultListen: ListenOptions = ListenOptions(connection = ConnectionOptions(keepAlive = true))
 
   /** Default time a handler runs before a client disconnect interrupts it. */
   val DefaultDisconnectWatchDelay: FiniteDuration = 1.second
