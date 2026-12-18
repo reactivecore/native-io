@@ -2,7 +2,7 @@ package net.reactivecore.nativeio.http.multipart
 
 import java.io.IOException
 
-import sttp.model.{Header, HeaderNames}
+import sttp.model.{Header, HeaderNames, MediaType}
 
 import net.reactivecore.nativeio.http.StrongRandom
 
@@ -35,6 +35,23 @@ object Multipart {
       }
     }
     boundary.filter(value => mediaType.startsWith("multipart/") && isBoundary(value))
+  }
+
+  /**
+   * Returns the boundary of the `Content-Type` in `headers`, and `headers` with it. A missing boundary is made up, a
+   * missing type is `multipart/form-data`.
+   */
+  private[nativeio] def withBoundary(headers: Seq[Header]): (String, Seq[Header]) = {
+    val declared = headers.find(_.is(HeaderNames.ContentType)).map(_.value)
+    declared.flatMap(boundary) match {
+      case Some(existing) => (existing, headers)
+      case None           =>
+        val added      = newBoundary()
+        val mediaType  = declared.flatMap(MediaType.parse(_).toOption).getOrElse(MediaType.MultipartFormData)
+        val parameters = mediaType.otherParameters.filterNot(_._1.equalsIgnoreCase("boundary"))
+        val typed      = mediaType.copy(otherParameters = parameters + ("boundary" -> added))
+        (added, headers.filterNot(_.is(HeaderNames.ContentType)) :+ Header.contentType(typed))
+    }
   }
 
   /** Returns a new boundary of hexadecimal digits from a cryptographically strong random generator. */
