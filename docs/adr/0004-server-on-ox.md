@@ -17,8 +17,8 @@ Accepted.
 
 - Options:
   - In `http`: one module less, but every user of the protocol gets Ox.
-  - In a module `server` on top of `http`, the only one that depends on Ox.
-- Decision: its own module `server`.
+  - In a module `http-server` on top of `http`, the only one that depends on Ox.
+- Decision: its own module `http-server`.
 
 ### 2. Who owns the server's threads?
 
@@ -27,19 +27,10 @@ Accepted.
   - The caller's Ox scope: ending the scope stops the server at once.
 - Decision: the caller's scope; a graceful stop is offered in addition.
 
-### 3. What does the concurrency?
+### 3. When does a client disconnect interrupt a handler?
 
 - Options:
-  - Own management of virtual threads: no dependency, but cancellation and races written by hand.
-  - Ox forks, races and scopes.
-- Decision: Ox.
-
-### 4. When does a client disconnect interrupt a handler?
-
-- Options:
-  - Always: each request races its handler against a watcher of the connection. Every request pays for a second
-    fork and an interruption; on Scala Native, where an exception with its stack trace is expensive, this caps the
-    server at a few thousand requests per second.
+  - Always: every request pays for a second fork and an interruption, which is expensive on Scala Native.
   - After a delay: a handler that is still running after `disconnectWatchDelay` gets the watcher. Short requests
     pay for one fork; a disconnect during the delay shows up only when the handler reads the body or writes the
     response.
@@ -50,5 +41,4 @@ Accepted.
 ## Consequences
 
 - Users of the server need Ox, which is published for the JVM and for Scala Native.
-- A test stops a server by ending the scope it runs in.
 - What the server needs from `http` is public, so other servers can be built on it as well.

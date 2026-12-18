@@ -11,7 +11,6 @@ Accepted.
 - tapir describes WebSocket endpoints with sttp's frame types (`sttp.ws.WebSocketFrame`) and runs them with an Ox
   `Flow` on its synchronous servers.
 - The HTTP/1.1 layer is used for plain clients as well, and depends only on sttp-model.
-- The server watches for client disconnects by reading from the connection while a handler runs.
 
 ## Decisions
 
@@ -19,7 +18,7 @@ Accepted.
 
 - Options:
   - In `http`: no further module, but every user of the HTTP layer gets sttp's WebSocket types.
-  - In a module `http-ws` on top of `http`, with only a generic switch of protocols in `http` and `server`.
+  - In a module `http-ws` on top of `http`, with only a generic switch of protocols in `http` and `http-server`.
 - Decision: a module `http-ws`; the HTTP layer stays small for clients that need no WebSockets.
 
 ### 2. Which frame types?
@@ -52,22 +51,18 @@ Accepted.
   - Interrupt the handler at once; the WebSocket answers an interrupt with a close frame (1001, going away).
 - Decision: interrupt at once.
 
-### 6. Where does a tapir endpoint with a WebSocket body answer the handshake?
+### 6. How does a tapir endpoint with a WebSocket body answer the handshake?
 
 - Options:
-  - In the response body, which then needs the request: every response body gets an argument only WebSockets use.
-  - In the interpreter, which has the request: a WebSocket body is marked as such and gets the accepting head.
-- Decision: in the interpreter, as tapir's Netty server does in its handler.
-
-### 7. When does tapir learn that a WebSocket response is complete?
-
-- Options:
-  - When the WebSocket ends: metrics and logs of a long-lived WebSocket appear only at its end.
-  - When the protocol is switched, as with tapir's Netty server.
-- Decision: when the protocol is switched.
+  - In the response body, complete when the WebSocket ends: every response body gets an argument only WebSockets use,
+    and metrics and logs of a long-lived WebSocket appear only at its end.
+  - In the interpreter, which has the request, complete when the protocol is switched.
+- Decision: the interpreter answers the handshake and reports the response at the switch, as tapir's Netty server
+  does.
 
 ## Consequences
 
 - The disconnect watcher stops before a switch; afterwards the protocol on the connection notices a disconnect.
+- No timeout of the server applies after a switch; a peer that vanishes is noticed by TCP keep-alive, which the server
+  enables by default.
 - Messages are limited by `WebSocketOptions`; compression (`permessage-deflate`) is not supported.
-- Scala Native's javalib has no `MessageDigest`; the handshake brings its own SHA-1.

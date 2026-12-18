@@ -46,5 +46,4 @@ Accepted.
 ## Consequences
 
 - Layers such as HTTP work with deadlines without knowing them.
-- A deadline stays until it is replaced; one that was forgotten ends a later call.
-- A connection that is closed for being idle needs a new deadline for each request.
+- A deadline stays until replaced; the server sets a new one for each request.
