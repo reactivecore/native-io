@@ -30,6 +30,19 @@ make no promise of binary compatibility.
 
 Design decisions are recorded in [docs/adr](docs/adr).
 
+## Usage
+
+The artifacts are on Maven Central; `%%%` picks the JVM or Scala Native one:
+
+```scala
+libraryDependencies ++= Seq(
+  "net.reactivecore" %%% "native-io-tapir" % "<version>"
+)
+```
+
+The other modules are `native-io`, `native-io-http`, `native-io-http-ws` and `native-io-server`; all of them in the same
+version.
+
 ## Example
 
 A tapir endpoint on the JVM or Scala Native, with logic in direct style:
@@ -75,9 +88,6 @@ docker build -f ci/Dockerfile -t rc-native-io-builder .
 docker run --rm -v "$PWD":/src:ro rc-native-io-builder \
   sh -c 'cp -r /src /work && cd /work && rm -rf target project/target tmp && sbt --server --batch "lintCheck; test"'
 ```
-
-On GitHub, `.github/workflows/ci.yml` runs the same on Linux. A pushed tag `vX.Y.Z` publishes version `X.Y.Z` to Maven
-Central (`release.yml`, secrets `PGP_SECRET`, `SONATYPE_USERNAME`, `SONATYPE_PASSWORD`).
 
 ## Load test
 
