@@ -40,8 +40,7 @@ libraryDependencies ++= Seq(
 )
 ```
 
-The other modules are `native-io`, `native-io-http`, `native-io-http-ws` and `native-io-server`; all of them in the same
-version.
+The other modules are `native-io`, `native-io-http`, `native-io-http-ws` and `native-io-http-server`.
 
 ## Example
 
