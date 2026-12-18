@@ -40,22 +40,27 @@ class TapirInterceptorSpec extends munit.FunSuite {
     assertEquals(logged.asScala.toList.map(_.getMessage), List("failed"))
   }
 
-  test("reports complete response bodies to metrics") {
-    val bodies  = new AtomicInteger()
-    val metric  = Metric[Identity, AtomicInteger](
+  test("reports complete response bodies to metrics, also a refused WebSocket handshake") {
+    val webSocket = endpoint.get
+      .in("ws")
+      .out(webSocketBody[String, CodecFormat.TextPlain, String, CodecFormat.TextPlain](OxStreams))
+      .handleSuccess(_ => (requests => requests))
+    val bodies    = new AtomicInteger()
+    val metric    = Metric[Identity, AtomicInteger](
       bodies,
       onRequest = (_, counter, _) => {
         EndpointMetric[Identity](onResponseBody = Some((_, _) => counter.incrementAndGet(): Unit))
       }
     )
-    val options = NativeIoSyncServerOptions.customiseInterceptors
+    val options   = NativeIoSyncServerOptions.customiseInterceptors
       .metricsInterceptor(new MetricsRequestInterceptor[Identity](List(metric), Nil))
       .options
-    withEndpoints(endpoints, options) { server =>
+    withEndpoints(webSocket :: endpoints, options) { server =>
       assertEquals(send(server, Method.POST, "/text", body = "a").body, "a")
       assertEquals(send(server, Method.POST, "/text", body = "b").body, "b")
+      assertEquals(send(server, Method.GET, "/ws").status, StatusCode.BadRequest)
     }
-    assertEquals(bodies.get, 2)
+    assertEquals(bodies.get, 3)
   }
 
   test("answers CORS preflight requests") {

@@ -1,26 +1,27 @@
 package net.reactivecore.nativeio.tapir
 
 import java.nio.charset.Charset
-import scala.util.{Failure, Success, Try, Using}
-import scala.util.control.NonFatal
+import scala.util.Using
 
 import ox.Chunk
 import ox.flow.Flow
 import sttp.model.{HasHeaders, Header, HeaderNames, StatusCode}
-import sttp.shared.Identity
 import sttp.tapir.{CodecFormat, RawBodyType, WebSocketBodyOutput}
-import sttp.tapir.server.interpreter.{BodyListener, ToResponseBody}
+import sttp.tapir.server.interpreter.ToResponseBody
 
 import net.reactivecore.nativeio.http.{BodyWriter, ResponseHead}
 import net.reactivecore.nativeio.http.server.ResponseSender
+import net.reactivecore.nativeio.http.websocket.WebSocketOptions
 
 /**
  * The body of a response.
  *
  * @param send
  *   sends the complete response with the given head
+ * @param webSocket
+ *   whether `send` expects the head that accepts a WebSocket handshake, and runs the WebSocket
  */
-private[tapir] final case class ResponseBody(send: (ResponseHead, ResponseSender) => Unit)
+private[tapir] final case class ResponseBody(send: (ResponseHead, ResponseSender) => Unit, webSocket: Boolean = false)
 
 private[tapir] object ResponseBody {
 
@@ -66,8 +67,14 @@ private[tapir] object ResponseBody {
 
 }
 
-/** Turns tapir's response values into [[ResponseBody]]; WebSockets are not supported yet. */
-private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBody, OxStreams] {
+/**
+ * Turns tapir's response values into [[ResponseBody]].
+ *
+ * @param webSocket
+ *   the options of WebSockets
+ */
+private[tapir] final class TapirToResponseBody(webSocket: WebSocketOptions)
+    extends ToResponseBody[ResponseBody, OxStreams] {
   val streams: OxStreams = OxStreams
 
   def fromRawValue[R](value: R, headers: HasHeaders, format: CodecFormat, bodyType: RawBodyType[R]): ResponseBody = {
@@ -91,27 +98,6 @@ private[tapir] final class TapirToResponseBody extends ToResponseBody[ResponseBo
       pipe: streams.Pipe[REQ, RESP],
       output: WebSocketBodyOutput[streams.Pipe[REQ, RESP], REQ, RESP, ?, OxStreams]
   ): ResponseBody = {
-    throw new UnsupportedOperationException("WebSockets are not supported")
-  }
-}
-
-/** Tells tapir when a [[ResponseBody]] is written. */
-private[tapir] object TapirBodyListener extends BodyListener[Identity, ResponseBody] {
-
-  def onComplete(body: ResponseBody)(callback: Try[Unit] => Unit): ResponseBody = {
-    ResponseBody((head, sender) => {
-      try {
-        body.send(head, sender)
-      } catch {
-        case NonFatal(e) =>
-          try {
-            callback(Failure(e))
-          } catch {
-            case NonFatal(other) => e.addSuppressed(other)
-          }
-          throw e
-      }
-      callback(Success(()))
-    })
+    TapirWebSocket.body(pipe, output, webSocket)
   }
 }
