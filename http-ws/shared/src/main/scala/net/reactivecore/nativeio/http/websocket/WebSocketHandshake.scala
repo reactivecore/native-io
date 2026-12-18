@@ -22,8 +22,8 @@ object WebSocketHandshake {
    * @param choose
    *   picks one of the subprotocols the client offers, in its order, or none
    * @return
-   *   the response with status 101; or the refusal to send instead: 400 for an invalid request, 426 with the supported
-   *   version for another one
+   *   the response with status 101; or the refusal to send instead: 400 for an invalid request or one with a body, 426
+   *   with the supported version for another one
    * @throws IllegalArgumentException
    *   when `choose` picks a subprotocol the client did not offer
    */
@@ -32,7 +32,7 @@ object WebSocketHandshake {
       choose: Seq[String] => Option[String] = _ => None
   ): Either[ResponseHead, ResponseHead] = {
     val keys = request.headers(HeaderNames.SecWebSocketKey)
-    if (request.method != Method.GET || request.version != HttpVersion.Http11) {
+    if (request.method != Method.GET || request.version != HttpVersion.Http11 || hasBody(request)) {
       Left(ResponseHead(StatusCode.BadRequest))
     } else if (
       !hasToken(request, HeaderNames.Upgrade, Upgrade) || !hasToken(request, HeaderNames.Connection, Connect)
@@ -92,6 +92,12 @@ object WebSocketHandshake {
   /** The `Sec-WebSocket-Accept` value for `key`. */
   private[websocket] def acceptValue(key: String): String = {
     Base64.getEncoder.encodeToString(Sha1.hash((key + Guid).getBytes(ISO_8859_1)))
+  }
+
+  /** Whether `request` announces a body. */
+  private def hasBody(request: RequestHead): Boolean = {
+    request.header(HeaderNames.TransferEncoding).isDefined ||
+    request.headers(HeaderNames.ContentLength).exists(_.trim != "0")
   }
 
   private def hasToken(head: HasHeaders, name: String, token: String): Boolean = {

@@ -37,7 +37,9 @@ class WebSocketHandshakeSpec extends munit.FunSuite {
       replaced("Upgrade", None),
       replaced("Connection", Some("keep-alive")),
       replaced("Sec-WebSocket-Key", None),
-      replaced("Sec-WebSocket-Key", Some("c2hvcnQ="))
+      replaced("Sec-WebSocket-Key", Some("c2hvcnQ=")),
+      replaced("Content-Length", Some("5")),
+      replaced("Transfer-Encoding", Some("chunked"))
     )
     invalid.foreach(head =>
       assertEquals(WebSocketHandshake.accept(head).left.map(_.status), Left(StatusCode.BadRequest))

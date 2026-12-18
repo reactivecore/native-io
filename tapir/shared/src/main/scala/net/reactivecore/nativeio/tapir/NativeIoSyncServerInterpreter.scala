@@ -74,7 +74,7 @@ object NativeIoSyncServerInterpreter {
   ): Unit = {
     val subprotocol = head.header(HeaderNames.SecWebSocketProtocol)
     WebSocketHandshake.accept(request, offered => subprotocol.filter(offered.contains)) match {
-      case Left(refusal)   => response.write(refusal)
+      case Left(refusal)   => body.send(refusal, response)
       case Right(accepted) =>
         val own = head.headers.filterNot(header =>
           header.is(HeaderNames.SecWebSocketProtocol) ||

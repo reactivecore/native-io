@@ -6,7 +6,7 @@ import scala.util.control.NonFatal
 import ox.{forever, forkDiscard, sleep, supervised, timeoutOption}
 import ox.channels.Channel
 import ox.flow.Flow
-import sttp.model.HeaderNames
+import sttp.model.{HeaderNames, StatusCode}
 import sttp.tapir.{DecodeResult, WebSocketBodyOutput}
 import sttp.tapir.model.WebSocketFrameDecodeFailure
 import sttp.ws.{WebSocketClosed, WebSocketFrame}
@@ -23,7 +23,8 @@ private[tapir] object TapirWebSocket {
   private val GoingAway = 1001
 
   /**
-   * Returns a body that switches to a WebSocket and runs `pipe` on it until either side closes.
+   * Returns a body that switches to a WebSocket with a head of status 101, and runs `pipe` on it until either side
+   * closes; with another head, it sends that response only. The pipe's input is read as the pipe consumes it.
    *
    * @param output
    *   the endpoint's options: fragments, pings, pongs and close frames
@@ -35,13 +36,17 @@ private[tapir] object TapirWebSocket {
   ): ResponseBody = {
     ResponseBody(
       (head, sender) => {
-        val connection = sender.switchProtocols(head)
-        val socket     = WebSocket.server(
-          connection,
-          head.header(HeaderNames.SecWebSocketProtocol),
-          options.copy(autoPong = output.autoPongOnPing)
-        )
-        run(socket, pipe, output, options)
+        if (head.status != StatusCode.SwitchingProtocols) {
+          sender.write(head)
+        } else {
+          val connection = sender.switchProtocols(head)
+          val socket     = WebSocket.server(
+            connection,
+            head.header(HeaderNames.SecWebSocketProtocol),
+            options.copy(autoPong = output.autoPongOnPing)
+          )
+          run(socket, pipe, output, options)
+        }
       },
       webSocket = true
     )
@@ -62,9 +67,13 @@ private[tapir] object TapirWebSocket {
         output.autoPing.foreach { case (interval, ping) =>
           forkDiscard {
             closingOnFailure(socket) {
-              forever {
-                sleep(interval)
-                socket.send(ping)
+              try {
+                forever {
+                  sleep(interval)
+                  socket.send(ping)
+                }
+              } catch {
+                case _: WebSocketClosed => ()
               }
             }
           }

@@ -15,7 +15,7 @@ private[tapir] object TapirBodyListener extends BodyListener[Identity, ResponseB
 
   def onComplete(body: ResponseBody)(callback: Try[Unit] => Unit): ResponseBody = {
     if (body.webSocket) {
-      body.copy(send = (head, sender) => body.send(head, new SwitchReporter(sender, callback)))
+      body.copy(send = (head, sender) => body.send(head, new HandshakeReporter(sender, callback)))
     } else {
       body.copy(send = (head, sender) => {
         reportingFailure(callback)(body.send(head, sender))
@@ -39,9 +39,15 @@ private[tapir] object TapirBodyListener extends BodyListener[Identity, ResponseB
     }
   }
 
-  /** Passes responses on to `sender`; reports to `callback` once the protocol is switched. */
-  private final class SwitchReporter(sender: ResponseSender, callback: Try[Unit] => Unit) extends ResponseSender {
-    def write(head: ResponseHead, body: Array[Byte]): Unit = sender.write(head, body)
+  /**
+   * Passes the answer to a WebSocket handshake on to `sender`; reports to `callback` once a refusal is sent or the
+   * protocol switched.
+   */
+  private final class HandshakeReporter(sender: ResponseSender, callback: Try[Unit] => Unit) extends ResponseSender {
+    def write(head: ResponseHead, body: Array[Byte]): Unit = {
+      reportingFailure(callback)(sender.write(head, body))
+      callback(Success(()))
+    }
 
     def start(head: ResponseHead): BodyWriter = sender.start(head)
 
