@@ -45,6 +45,12 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
     state == HttpClientConnection.State.Ready && keepsConnection && exchangeFinished && !input.hasBuffered
   }
 
+  /** Whether sending a request has failed; its response may still arrive. */
+  private[http] def writeFailed: Boolean = !output.isIntact
+
+  /** Whether a response that could not be read had begun. */
+  private[http] def responseBegun: Boolean = state == HttpClientConnection.State.Broken
+
   /** Whether received bytes wait in the buffer of the connection. */
   private[http] def hasBuffered: Boolean = input.hasBuffered
 

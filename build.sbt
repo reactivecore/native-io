@@ -58,6 +58,8 @@ lazy val root = rootProject
     httpServer.native,
     httpWs.jvm,
     httpWs.native,
+    httpClient.jvm,
+    httpClient.native,
     tapir.jvm,
     tapir.native,
     loadtest.jvm,
@@ -122,6 +124,18 @@ lazy val httpWs = crossProject(JVMPlatform, NativePlatform)
       "com.softwaremill.sttp.shared" %% "ws"    % "1.6.0",
       "org.scalameta"                %% "munit" % "1.3.7" % Test
     )
+  )
+  .jvmSettings(
+    Test / fork := true
+  )
+
+lazy val httpClient = crossProject(JVMPlatform, NativePlatform)
+  .crossType(CrossType.Full)
+  .in(file("http-client"))
+  .dependsOn(http % "compile->compile;test->test", httpServer % "test->test")
+  .settings(
+    name                                   := "native-io-http-client",
+    libraryDependencies += "org.scalameta" %% "munit" % "1.3.7" % Test
   )
   .jvmSettings(
     Test / fork := true
