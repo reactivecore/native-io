@@ -1,22 +1,29 @@
 # rc-native-io
 
-Scala library for IO routines backed by virtual threads: a call that would block parks the virtual thread instead of an
-OS thread. Backends are kqueue (macOS) and epoll (Linux) on Scala Native, and `java.nio` on the JVM; the same tests pass
-on both.
+Direct-style networking library for Scala and Scala Native
 
-The goal is a direct-style server for tapir endpoints that runs on the JVM and on Scala Native.
+Features:
+
+- [x] TCP Connections
+- [x] TLS Connections (client side only)
+- [x] HTTP Layer (client/server)
+- [x] WebSocket Layer
+- [x] Tapir Server Integration.
+- [x] Works in [Scivolo](https://github.com/reactivecore/scivolo)
+
+The Scala JVM backend is using regular Java NIO, Scala Native epoll (Linux) / kqueue (macOS).
 
 ## Modules
 
 sbt cross projects, each with `shared`, `jvm` and `native` directories as needed:
 
-| Module | Content | Package |
-|---|---|---|
-| `core` | Connections, listener, TLS client | `net.reactivecore.nativeio` |
-| `http` | HTTP/1.1 for servers and clients, multipart bodies | `net.reactivecore.nativeio.http` |
-| `server` | HTTP server on Ox | `net.reactivecore.nativeio.http.server` |
+| Module    | Content                            | Package                                    |
+|-----------|------------------------------------|--------------------------------------------|
+| `core`    | Connections, listener, TLS client  | `net.reactivecore.nativeio`                |
+| `http`    | HTTP Module                        | `net.reactivecore.nativeio.http`           |
 | `http-ws` | WebSockets for servers and clients | `net.reactivecore.nativeio.http.websocket` |
-| `tapir` | Server for tapir endpoints | `net.reactivecore.nativeio.tapir` |
+| `server`  | HTTP server on Ox                  | `net.reactivecore.nativeio.http.server`    |
+| `tapir`   | Server for tapir endpoints         | `net.reactivecore.nativeio.tapir`          |
 
 Design decisions are recorded in [docs/adr](docs/adr).
 
@@ -28,24 +35,25 @@ A tapir endpoint on the JVM or Scala Native, with logic in direct style:
 import sttp.tapir._
 import net.reactivecore.nativeio.tapir.NativeIoSyncServer
 
-val hello = endpoint.get.in("hello").in(query[String]("name")).out(stringBody).handleSuccess(name => s"Hello, $name!")
+val hello = endpoint.get.in("hello")
+  .in(query[String]("name"))
+  .out(stringBody)
+  .handleSuccess(name => s"Hello, $name!")
 
-@main def run(): Unit = NativeIoSyncServer().port(8080).addEndpoint(hello).startAndWait()
+@main def run(): Unit = {
+  NativeIoSyncServer().port(8080).addEndpoint(hello).startAndWait()
+}
 ```
-
-`start()` runs the server in the current Ox scope instead; it stops at once when the scope ends.
-
-Streaming bodies are Ox flows: `streamBinaryBody(OxStreams)(…)`, and `serverSentEventsBody` for server-sent events.
-A WebSocket endpoint, `webSocketBody[…](OxStreams)`, answers with a pipe `Flow[REQ] => Flow[RESP]`; its limits are
-the `webSocket` options of `NativeIoSyncServerOptions`. Frames are read as the pipe consumes its input, so a pipe that
-ignores it no longer answers pings or close frames once a few messages are waiting.
-File bodies of requests and file parts of multipart requests are written to temporary files, which are deleted once
-the request is answered; `createFile` and `deleteFile` of `NativeIoSyncServerOptions` change how.
 
 ## Build and test
 
-Needs a JDK and sbt 2, for Scala Native also clang, on Linux the OpenSSL 3 development files, and for the `tapir` module
-libidn2 (`libidn2-dev` on Linux, `brew install libidn2` on macOS). The TLS tests run the `openssl` command.
+Requirements:
+
+- sbt 2
+- Only JDK 25 tested (probably runs in JDK 21+)
+- For Scala Native: clang
+- On Linux: OpenSSL3 development files and executable
+- libidn2 (`libidn2-dev` on Linux, `brew install libidn2` on macOS)
 
 ```bash
 sbt test                 # JVM and Native
@@ -55,8 +63,6 @@ sbt "coreJVM/testOnly net.reactivecore.nativeio.VirtualThreadSpec"
 sbt lint                 # scalafmt
 sbt lintCheck            # formatting check without changes, as CI runs it
 ```
-
-sbt 2's thin client takes one argument: chain commands as `sbt "clean; test"`.
 
 CI (`.gitlab-ci.yml`) runs `lintCheck` and `test` on Linux (image from `ci/Dockerfile`) and on the `macos` runner. To run
 the Linux job locally:
