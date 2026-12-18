@@ -1,5 +1,6 @@
 package net.reactivecore.nativeio
 
+import java.io.IOException
 import java.net.{ConnectException, InetAddress, UnknownHostException}
 import scala.concurrent.duration._
 import scala.util.Using
@@ -50,6 +51,17 @@ class TcpConnectionSpec extends munit.FunSuite {
         server.close()
         awaitReadable(client)
         assertEquals(client.read(new Array[Byte](1), 0, 1), -1)
+      }.get
+    }
+  }
+
+  test("a read fails after `isReadable` found a connection reset") {
+    withListener() { listener =>
+      Using.Manager { use =>
+        val client = use(connect(listener))
+        SocketState.reset(use(listener.accept()))
+        awaitReadable(client)
+        intercept[IOException](client.read(new Array[Byte](1), 0, 1))
       }.get
     }
   }

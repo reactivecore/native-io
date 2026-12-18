@@ -9,25 +9,21 @@ import net.reactivecore.nativeio.http.{RequestHead, ResponseHead}
  */
 private[http] object HeadWriter {
 
-  /** Writes the head of a request. */
-  def writeRequest(output: MessageOutput, head: RequestHead): Unit = {
+  /** Returns the head of a request as text to write. */
+  def renderRequest(head: RequestHead): String = {
     require(Syntax.isToken(head.method.method), "Invalid method")
     require(Syntax.isTarget(head.method, head.target), "Invalid request target")
-    writeLines(output, s"${head.method} ${head.target} ${head.version.text}", head.headers)
+    s"${head.method} ${head.target} ${head.version.text}\r\n${render(head.headers)}"
   }
 
   /** Writes the head of a response, with an empty reason phrase. */
   def writeResponse(output: MessageOutput, head: ResponseHead): Unit = {
     require(head.status.code >= MinStatus && head.status.code <= MaxStatus, "Invalid status code")
-    writeLines(output, s"${head.version.text} ${head.status.code} ", head.headers)
+    output.writeText(s"${head.version.text} ${head.status.code} \r\n${render(head.headers)}")
   }
 
   /** Writes the chunk that ends a chunked body, with `trailers`. */
   def writeLastChunk(output: MessageOutput, trailers: Seq[Header]): Unit = output.writeText(s"0\r\n${render(trailers)}")
-
-  private def writeLines(output: MessageOutput, startLine: String, headers: Seq[Header]): Unit = {
-    output.writeText(s"$startLine\r\n${render(headers)}")
-  }
 
   private def render(headers: Seq[Header]): String = {
     headers.foreach { header =>

@@ -47,8 +47,7 @@ object TcpConnection {
  * @param connection
  *   options that accepted connections have as well
  * @param timeout
- *   longest time to look up the host and to try all its addresses, each of which gets an equal share of the time left;
- *   `None` leaves it to the operating system
+ *   longest time to look up the host and connect; `None` leaves it to the operating system
  */
 final case class ConnectOptions(
     connection: TcpOptions = TcpOptions(),

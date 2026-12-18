@@ -21,12 +21,16 @@ private[nativeio] final class NativeTcpConnection(val descriptor: Descriptor, va
   @volatile var readDeadline: Option[Deadline]  = None
   @volatile var writeDeadline: Option[Deadline] = None
 
+  // The error code `isReadable` found, which the operating system reports only once; used by reads and `isReadable`
+  private var readFailure = Option.empty[Int]
+
   def read(buffer: Array[Byte], offset: Int, length: Int): Int = {
     Objects.checkFromIndexSize(offset, length, buffer.length)
     if (length == 0) {
       0
     } else {
       val count = descriptor.retrying(Interest.Read, "recv", readDeadline) { fd =>
+        readFailure.foreach(code => throw Errno.exception("recv", code))
         recv(fd, buffer.at(offset), length.toUSize, 0).toLong
       }
       if (count == 0) -1 else count.toInt
@@ -41,7 +45,13 @@ private[nativeio] final class NativeTcpConnection(val descriptor: Descriptor, va
         while (result < 0 && Errno.current == EINTR) {
           result = recv(fd, byte, 1.toUSize, MSG_PEEK)
         }
-        result >= 0 || !Errno.wouldBlock(Errno.current)
+        if (result < 0) {
+          val code = Errno.current
+          if (!Errno.wouldBlock(code)) {
+            readFailure = Some(code)
+          }
+        }
+        result >= 0 || readFailure.isDefined
       }
     } catch {
       case _: ClosedChannelException => true

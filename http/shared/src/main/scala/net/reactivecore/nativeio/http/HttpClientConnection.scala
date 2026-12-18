@@ -36,10 +36,7 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
 
   private var responseBody: Option[BodyReader] = None
 
-  /**
-   * Whether another request may be sent: the last request was sent and its response read to the end, the server keeps
-   * the connection, and it has neither sent anything beyond that response nor closed the connection. Never blocks.
-   */
+  /** Whether the connection can take another request. Never blocks. */
   def isReusable: Boolean = takesRequest && !connection.isReadable
 
   /** Whether the messages so far allow another request. */
@@ -165,11 +162,12 @@ final class HttpClientConnection(connection: Connection, limits: HttpLimits = Ht
     }
     require(head.headers(HeaderNames.Host).size == 1, "A request needs one Host header")
     val framing = if (addsHeader) Framing.header(length) else None
-    HeadWriter.writeRequest(output, head.copy(headers = head.headers ++ framing))
+    val text    = HeadWriter.renderRequest(head.copy(headers = head.headers ++ framing))
     state = HttpClientConnection.State.AwaitingResponse
     method = head.method
     keepsConnection = Framing.keepsConnection(head, head.version)
     requestFinished = false
+    output.writeText(text)
     new MessageBodyWriter(output, Some(length), () => requestFinished = true)
   }
 
