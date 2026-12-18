@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets.ISO_8859_1
 
 import sttp.model.{Header, Method, StatusCode}
 
-import net.reactivecore.nativeio.http.{HttpException, HttpVersion, RequestHead, ResponseHead}
+import net.reactivecore.nativeio.http.{HttpException, HttpVersion, MemoryConnection, RequestHead, ResponseHead}
 
 class WebSocketHandshakeSpec extends munit.FunSuite {
   private val (request, key) = WebSocketHandshake.request("x", "/chat", Seq("v2", "v1"))
@@ -62,6 +62,12 @@ class WebSocketHandshakeSpec extends munit.FunSuite {
       accepted.copy(headers = accepted.headers :+ Header("Sec-WebSocket-Protocol", "v3"))
     )
     refusals.foreach(response => intercept[HttpException](WebSocketHandshake.verify(response, key, Seq("v1"))))
+  }
+
+  test("a client closes the connection when the server does not open the WebSocket") {
+    val connection = new MemoryConnection("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+    intercept[HttpException](WebSocket.connect(connection, "x", "/chat"))
+    assert(connection.isClosed)
   }
 
   /** The client's request with the header `name` set to `value`, or without it. */

@@ -39,8 +39,11 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
   /** Returns where the connection is in the exchange of a request and its response. */
   def state: State = current
 
-  /** Whether the connection may serve another request once the current response is finished. */
-  def isReusable: Boolean = keepsConnection
+  /**
+   * Whether the connection may serve another request once the current response is finished; `false` after a failed
+   * write.
+   */
+  def isReusable: Boolean = keepsConnection && output.isIntact
 
   /** Whether the body of the current request was read to its end; `true` before the first request. */
   def isBodyRead: Boolean = body.forall(_.isFinished)
@@ -77,7 +80,7 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
    */
   def readRequest(): Option[Request] = {
     checkState(current == State.AwaitingRequest, "The previous response is not finished")
-    if (!keepsConnection || !awaitRequest()) {
+    if (!isReusable || !awaitRequest()) {
       keepsConnection = false
       None
     } else {

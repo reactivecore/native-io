@@ -54,7 +54,8 @@ private[tapir] object TapirWebSocket {
 
   /**
    * Feeds the received frames into `pipe` and sends what it emits. Closes with 1000 when the pipe completes, with 1011
-   * when it fails, and with 1001 when the thread is interrupted.
+   * when it fails, and with 1001 when the thread is interrupted. Returns when the connection fails or the peer breaks
+   * the protocol.
    */
   private def run[REQ, RESP](
       socket: WebSocket,
@@ -70,7 +71,7 @@ private[tapir] object TapirWebSocket {
               try {
                 forever {
                   sleep(interval)
-                  socket.send(ping)
+                  peer(socket.send(ping))
                 }
               } catch {
                 case _: WebSocketClosed => ()
@@ -86,26 +87,40 @@ private[tapir] object TapirWebSocket {
           }
         }
         closingOnFailure(socket) {
-          pipe(Flow.fromSource(requests)).runForeach(response => socket.send(output.responses.encode(response)))
+          pipe(Flow.fromSource(requests)).runForeach(response => peer(socket.send(output.responses.encode(response))))
         }
-        socket.send(WebSocketFrame.close)
+        peer(socket.send(WebSocketFrame.close))
         timeoutOption(options.closeTimeout)(Flow.fromSource(requests).runDrain()): Unit
       }
     } catch {
-      case _: WebSocketClosed      => ()
-      case e: InterruptedException =>
+      case _: WebSocketClosed | _: PeerFailure => ()
+      case e: InterruptedException             =>
         closeWith(socket, GoingAway)
         throw e
     }
   }
 
-  /** Runs `body`; sends a close frame with 1011 when it fails for another reason than a closed WebSocket. */
+  /**
+   * Runs `call`, an operation of the WebSocket.
+   *
+   * @throws PeerFailure
+   *   when the connection fails or the peer breaks the protocol
+   */
+  private[tapir] def peer[A](call: => A): A = {
+    try {
+      call
+    } catch {
+      case e: IOException => throw new PeerFailure(e)
+    }
+  }
+
+  /** Runs `body`; sends a close frame with 1011 when it fails for another reason than the WebSocket or its peer. */
   private def closingOnFailure(socket: WebSocket)(body: => Unit): Unit = {
     try {
       body
     } catch {
-      case e: WebSocketClosed => throw e
-      case NonFatal(e)        =>
+      case e @ (_: WebSocketClosed | _: PeerFailure) => throw e
+      case NonFatal(e)                               =>
         closeWith(socket, InternalError)
         throw e
     }
@@ -120,6 +135,9 @@ private[tapir] object TapirWebSocket {
     }
   }
 }
+
+/** A failure of a WebSocket's connection or peer, as opposed to one of the pipe. */
+private final class PeerFailure(cause: IOException) extends Exception(cause)
 
 /**
  * The requests of a WebSocket, decoded from its frames as the endpoint's `output` says, until either side closes.
@@ -147,7 +165,7 @@ private final class ReceivedFrames[REQ](socket: WebSocket, output: WebSocketBody
 
   private def next(): Option[WebSocketFrame] = {
     try {
-      Some(socket.receive())
+      Some(TapirWebSocket.peer(socket.receive()))
     } catch {
       case _: WebSocketClosed => None
     }

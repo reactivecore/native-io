@@ -2,6 +2,7 @@ package net.reactivecore.nativeio.http.websocket
 
 import java.io.IOException
 import java.nio.charset.StandardCharsets.UTF_8
+import java.util.concurrent.locks.ReentrantLock
 
 import sttp.ws.{WebSocketClosed, WebSocketFrame}
 
@@ -9,11 +10,11 @@ import sttp.ws.{WebSocketClosed, WebSocketFrame}
  * Sends sttp's frames with `writer`, one thread at a time, and tracks the fragments of a message and the close frame.
  *
  * @param end
- *   closes the connection; runs when a write fails, as a part of a frame may be sent
+ *   closes the connection; runs when a write fails
  */
 private[websocket] final class OutgoingFrames(writer: FrameWriter, end: () => Unit) {
   // Serialises sending; guards `closeSent` and `inMessage`
-  private val lock      = new Object
+  private val lock      = new ReentrantLock()
   private var closeSent = false
 
   // Whether a fragmented message is being sent
@@ -28,8 +29,10 @@ private[websocket] final class OutgoingFrames(writer: FrameWriter, end: () => Un
    *   when a close frame was sent before
    * @throws IllegalArgumentException
    *   when `frame` has reserved bits, a control frame is longer than 125 bytes, or a close code is invalid
+   * @throws InterruptedException
+   *   when the thread is interrupted while another thread sends
    */
-  def send(frame: WebSocketFrame, closeReceived: Option[WebSocketFrame.Close]): Unit = lock.synchronized {
+  def send(frame: WebSocketFrame, closeReceived: Option[WebSocketFrame.Close]): Unit = locked {
     if (closeSent) {
       throw WebSocketClosed(closeReceived)
     }
@@ -45,17 +48,20 @@ private[websocket] final class OutgoingFrames(writer: FrameWriter, end: () => Un
     }
   }
 
-  /** Answers a ping with `payload`, unless a close frame was sent. */
-  def pong(payload: Array[Byte]): Unit = lock.synchronized {
+  /** Answers a ping with `payload`, unless a close frame was sent; an interrupt ends the wait for another sender. */
+  def pong(payload: Array[Byte]): Unit = locked {
     if (!closeSent) {
       write(Frame(fin = true, Opcode.Pong, payload))
     }
   }
 
-  /** Sends a close frame with `payload` unless one was sent; ignores a failure, as the peer may be gone. */
+  /**
+   * Sends a close frame with `payload` unless one was sent; ignores a failure of the connection. An interrupt ends the
+   * wait for another sender.
+   */
   def closeOnce(payload: Array[Byte]): Unit = {
     try {
-      lock.synchronized {
+      locked {
         if (!closeSent) {
           closeSent = true
           write(Frame(fin = true, Opcode.Close, payload))
@@ -84,6 +90,15 @@ private[websocket] final class OutgoingFrames(writer: FrameWriter, end: () => Un
       case e: Throwable =>
         end()
         throw e
+    }
+  }
+
+  private def locked[A](body: => A): A = {
+    lock.lockInterruptibly()
+    try {
+      body
+    } finally {
+      lock.unlock()
     }
   }
 }

@@ -10,17 +10,21 @@ import sttp.tapir.server.ServerEndpoint
 import net.reactivecore.nativeio.TcpConnection
 import net.reactivecore.nativeio.TestConnections.readAll
 import net.reactivecore.nativeio.http.{HttpClientConnection, RequestHead}
-import net.reactivecore.nativeio.http.server.{HttpServer, TestServers}
+import net.reactivecore.nativeio.http.server.{HttpServer, HttpServerEvents, RecordedEvents, TestServers}
 
 /** Runs tapir endpoints on test servers and sends requests to them. */
 object TapirTestServers {
 
-  /** Runs `body` with a server for `endpoints` on a free port, which stops gracefully afterwards. */
+  /**
+   * Runs `body` with a server for `endpoints` on a free port, which reports to `events` and stops gracefully
+   * afterwards.
+   */
   def withEndpoints[A](
       endpoints: List[ServerEndpoint[OxStreams & WebSockets, Identity]],
-      options: NativeIoSyncServerOptions = NativeIoSyncServerOptions.default
+      options: NativeIoSyncServerOptions = NativeIoSyncServerOptions.default,
+      events: HttpServerEvents = new RecordedEvents()
   )(body: HttpServer => A): A = {
-    TestServers.withServer(TestServers.options())(NativeIoSyncServerInterpreter(endpoints, options))(body)
+    TestServers.withServer(TestServers.options(events))(NativeIoSyncServerInterpreter(endpoints, options))(body)
   }
 
   /** Sends one request on a new connection, with `Host: localhost` unless `headers` has one; returns the response. */

@@ -192,6 +192,16 @@ class HttpServerConnectionSpec extends munit.FunSuite {
     assertEquals(connection.written, "")
   }
 
+  test("ends the connection when the last bytes of a response fail") {
+    val connection = new MemoryConnection(get + get)
+    val http       = new HttpServerConnection(connection)
+    http.readRequest()
+    connection.interruptNextWrite()
+    assert(new Fork(http.writeResponse(ok)).join().left.exists(_.isInstanceOf[InterruptedException]))
+    assert(!http.isReusable)
+    assertEquals(http.readRequest(), None)
+  }
+
   test("answers a request with a refused body and ends the connection") {
     val chunked    = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
     val connection = new MemoryConnection(chunked + get)
