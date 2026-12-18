@@ -1,7 +1,21 @@
 import sbtcrossproject.CrossPlugin.autoImport.{CrossType, crossProject}
 
+// A GitHub tag starting with v, e.g. v0.3.0, gives the version of the artifacts (0.3.0)
+val gitTag: Option[String] = sys.env.get("GITHUB_REF").flatMap { ref =>
+  if (ref.startsWith("refs/tags/")) Some(ref.stripPrefix("refs/tags/"))
+  else None
+}
+
+val versionTag = gitTag
+  .filter(_.startsWith("v"))
+  .map(_.stripPrefix("v"))
+
+val snapshotVersion = "0.1-SNAPSHOT"
+val artefactVersion = versionTag.getOrElse(snapshotVersion)
+
 ThisBuild / scalaVersion := "3.9.0"
 ThisBuild / organization := "net.reactivecore"
+ThisBuild / version      := artefactVersion
 
 ThisBuild / scalacOptions ++= Seq(
   "-deprecation",
@@ -33,7 +47,7 @@ lazy val root = rootProject
     autobahn.native
   )
   .settings(
-    name           := "rc-native-io-root",
+    name           := "native-io-root",
     publish / skip := true
   )
 
@@ -41,7 +55,7 @@ lazy val core = crossProject(JVMPlatform, NativePlatform)
   .crossType(CrossType.Full)
   .in(file("core"))
   .settings(
-    name                                   := "rc-native-io",
+    name                                   := "native-io",
     libraryDependencies += "org.scalameta" %% "munit" % "1.3.6" % Test
   )
   .jvmSettings(
@@ -53,7 +67,7 @@ lazy val http = crossProject(JVMPlatform, NativePlatform)
   .in(file("http"))
   .dependsOn(core % "compile->compile;test->test")
   .settings(
-    name := "rc-native-io-http",
+    name := "native-io-http",
     libraryDependencies ++= Seq(
       "com.softwaremill.sttp.model" %% "core"  % "1.9.0",
       "org.scalameta"               %% "munit" % "1.3.6" % Test
@@ -68,7 +82,7 @@ lazy val server = crossProject(JVMPlatform, NativePlatform)
   .in(file("server"))
   .dependsOn(http % "compile->compile;test->test")
   .settings(
-    name := "rc-native-io-server",
+    name := "native-io-server",
     libraryDependencies ++= Seq(
       "com.softwaremill.ox" %% "core"  % "1.1.3",
       "org.scalameta"       %% "munit" % "1.3.6" % Test
@@ -83,7 +97,7 @@ lazy val httpWs = crossProject(JVMPlatform, NativePlatform)
   .in(file("http-ws"))
   .dependsOn(http % "compile->compile;test->test", server % "test->test")
   .settings(
-    name := "rc-native-io-http-ws",
+    name := "native-io-http-ws",
     libraryDependencies ++= Seq(
       "com.softwaremill.sttp.shared" %% "ws"    % "1.6.0",
       "org.scalameta"                %% "munit" % "1.3.6" % Test
@@ -98,7 +112,7 @@ lazy val tapir = crossProject(JVMPlatform, NativePlatform)
   .in(file("tapir"))
   .dependsOn(server % "compile->compile;test->test", httpWs)
   .settings(
-    name := "rc-native-io-tapir",
+    name := "native-io-tapir",
     libraryDependencies ++= Seq(
       "com.softwaremill.sttp.tapir" %% "tapir-server"     % "1.14.3",
       "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % "1.14.3" % Test,
@@ -117,7 +131,7 @@ lazy val loadtest = crossProject(JVMPlatform, NativePlatform)
   .in(file("loadtest"))
   .dependsOn(tapir)
   .settings(
-    name                                                 := "rc-native-io-loadtest",
+    name                                                 := "native-io-loadtest",
     publish / skip                                       := true,
     libraryDependencies += "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % "1.14.3"
   )
@@ -135,7 +149,7 @@ lazy val autobahn = crossProject(JVMPlatform, NativePlatform)
   .in(file("autobahn"))
   .dependsOn(tapir)
   .settings(
-    name           := "rc-native-io-autobahn",
+    name           := "native-io-autobahn",
     publish / skip := true
   )
   .jvmSettings(writesClasspath)

@@ -19,11 +19,11 @@ mkdir -p "$out"
 case "$platform" in
   jvm)
     sbt --batch loadtestJVM/classpathFile
-    set -- java -cp "$(cat tmp/rc-native-io-loadtest-classpath)" net.reactivecore.nativeio.loadtest.LoadTestServer "$port"
+    set -- java -cp "$(cat tmp/native-io-loadtest-classpath)" net.reactivecore.nativeio.loadtest.LoadTestServer "$port"
     ;;
   native)
     sbt --batch loadtestNative/nativeLink
-    set -- "$(find target/out -type f -path '*/rc-native-io-loadtest/rc-native-io-loadtest')" "$port"
+    set -- "$(find target/out -type f -path '*/native-io-loadtest/native-io-loadtest')" "$port"
     ;;
   *)
     echo "usage: loadtest/run.sh jvm|native" >&2

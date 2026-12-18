@@ -19,11 +19,11 @@ mkdir -p "$out"
 case "$platform" in
   jvm)
     sbt --batch autobahnJVM/classpathFile
-    set -- java -cp "$(cat tmp/rc-native-io-autobahn-classpath)" net.reactivecore.nativeio.autobahn.Autobahn
+    set -- java -cp "$(cat tmp/native-io-autobahn-classpath)" net.reactivecore.nativeio.autobahn.Autobahn
     ;;
   native)
     sbt --batch autobahnNative/nativeLink
-    set -- "$(find target/out -type f -path '*/rc-native-io-autobahn/rc-native-io-autobahn')"
+    set -- "$(find target/out -type f -path '*/native-io-autobahn/native-io-autobahn')"
     ;;
   *)
     echo "usage: autobahn/run.sh server|client jvm|native" >&2
