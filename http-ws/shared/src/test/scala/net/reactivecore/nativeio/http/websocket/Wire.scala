@@ -37,6 +37,11 @@ object Wire {
   /** Returns a frame in a form whose equality compares the payload. */
   def show(frame: Frame): (Boolean, Int, String) = (frame.fin, frame.opcode, new String(frame.payload, ISO_8859_1))
 
-  /** A final frame with `payload` in ISO-8859-1. */
+  /**
+   * Returns a frame, by default the final one of its message.
+   *
+   * @param payload
+   *   the payload, one character per byte
+   */
   def frame(opcode: Int, payload: String, fin: Boolean = true): Frame = Frame(fin, opcode, payload.getBytes(ISO_8859_1))
 }
