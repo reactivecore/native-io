@@ -1,4 +1,4 @@
-package net.reactivecore.nativeio.sttp
+package net.reactivecore.nativeio.sttpclient
 
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
@@ -69,7 +69,7 @@ class NativeIoSyncBackendSpec extends munit.FunSuite {
     }
   }
 
-  test("follows redirects") {
+  test("follows redirects unless the request says otherwise") {
     val handler: HttpHandler = (connection, request, response) => {
       if (request.head.target == "/old") {
         response.write(ResponseHead(StatusCode.Found, Seq(Header(HeaderNames.Location, "/new"))))
@@ -78,9 +78,10 @@ class NativeIoSyncBackendSpec extends munit.FunSuite {
       }
     }
     withBackend(handler) { (backend, server) =>
-      val response = basicRequest.get(server.addPath("old")).send(backend)
-      assertEquals(response.body, Right("GET /new - "))
-      assertEquals(response.history.map(_.code), List(StatusCode.Found))
+      val request = basicRequest.get(server.addPath("old"))
+      assertEquals(request.send(backend).body, Right("GET /new - "))
+      assertEquals(request.followRedirects(false).send(backend).code, StatusCode.Found)
+      assertEquals(request.maxRedirects(0).send(backend).code, StatusCode.Found)
     }
   }
 

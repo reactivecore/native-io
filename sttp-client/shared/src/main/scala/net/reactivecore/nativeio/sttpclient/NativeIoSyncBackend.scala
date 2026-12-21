@@ -1,11 +1,10 @@
-package net.reactivecore.nativeio.sttp
+package net.reactivecore.nativeio.sttpclient
 
 import java.io.UnsupportedEncodingException
 import scala.concurrent.duration.FiniteDuration
 
 import sttp.capabilities.Effect
 import sttp.client4.{GenericRequest, Response, SttpClientException, SyncBackend}
-import sttp.client4.wrappers.FollowRedirectsBackend
 import sttp.model._
 import sttp.shared.Identity
 
@@ -16,16 +15,15 @@ import net.reactivecore.nativeio.http.client.{ClientRequest, HttpClient, HttpCli
 /**
  * Creates sttp backends that send requests with an [[HttpClient]].
  *
- * The `readTimeout` of a request limits the whole exchange, in place of the client's `requestTimeout`. Compression is
- * not supported: unless the request has `disableAutoDecompression`, it asks for an uncompressed response and fails with
- * a `SttpClientException.ReadException` when the response is compressed all the same. A request with
- * `compressRequestBody` fails with an `UnsupportedOperationException`. Responses are read into memory, except for those
- * saved to a file.
+ * The `readTimeout`, `followRedirects` and `maxRedirects` of a request replace the client's `requestTimeout` and
+ * `maxRedirects`; the `history` of a response stays empty. A compressed response fails with a
+ * `SttpClientException.ReadException` unless the request has `disableAutoDecompression`; a request with
+ * `compressRequestBody` fails with an `UnsupportedOperationException`.
  */
 object NativeIoSyncBackend {
 
   /**
-   * Creates a backend with a client of its own, which follows redirects as sttp's own backends do.
+   * Creates a backend with a client of its own.
    *
    * @param options
    *   options of the client
@@ -33,20 +31,18 @@ object NativeIoSyncBackend {
    *   the backend; closing it closes the client
    */
   def apply(options: HttpClientOptions = HttpClientOptions()): SyncBackend = {
-    FollowRedirectsBackend(new NativeIoSyncBackend(new HttpClient(options), closesClient = true))
+    new NativeIoSyncBackend(new HttpClient(options), closesClient = true)
   }
 
   /**
-   * Creates a backend over `client`, which follows redirects as sttp's own backends do.
+   * Creates a backend over `client`.
    *
    * @param client
    *   sends the requests; stays open when the backend is closed
    * @return
    *   the backend
    */
-  def usingClient(client: HttpClient): SyncBackend = {
-    FollowRedirectsBackend(new NativeIoSyncBackend(client, closesClient = false))
-  }
+  def usingClient(client: HttpClient): SyncBackend = new NativeIoSyncBackend(client, closesClient = false)
 }
 
 private final class NativeIoSyncBackend(client: HttpClient, closesClient: Boolean) extends SyncBackend {
@@ -72,7 +68,8 @@ private final class NativeIoSyncBackend(client: HttpClient, closesClient: Boolea
       case finite: FiniteDuration => Some(finite)
       case _                      => None
     }
-    client.send(ClientRequest(request.method, request.uri, headers, body), timeout) { response =>
+    val redirects       = if (request.options.followRedirects) request.options.maxRedirects else 0
+    client.send(ClientRequest(request.method, request.uri, headers, body), timeout, redirects) { response =>
       receive(request, response)
     }
   }

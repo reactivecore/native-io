@@ -9,6 +9,7 @@ Features:
 - [x] HTTP Layer (client/server)
 - [x] HTTP/HTTPS Client with connection pool
 - [x] sttp client 4 Backend
+- [ ] HTTP Compression
 - [x] WebSocket Layer
 - [x] Tapir Server Integration.
 - [x] Works in [Scivolo](https://github.com/reactivecore/scivolo)
@@ -26,7 +27,7 @@ sbt cross projects, each with `shared`, `jvm` and `native` directories as needed
 | `http-ws`     | WebSockets for servers and clients | `net.reactivecore.nativeio.http.websocket` |
 | `http-server` | HTTP server on Ox                  | `net.reactivecore.nativeio.http.server`    |
 | `http-client` | HTTP client with connection pool   | `net.reactivecore.nativeio.http.client`    |
-| `sttp-client` | Backend for sttp client 4          | `net.reactivecore.nativeio.sttp`           |
+| `sttp-client` | Backend for sttp client 4          | `net.reactivecore.nativeio.sttpclient`     |
 | `tapir`       | Server for tapir endpoints         | `net.reactivecore.nativeio.tapir`          |
 
 All `native-io` artifacts of an application must have the same version: the modules share internals. Versions 0.x
@@ -69,7 +70,7 @@ An HTTP request with sttp:
 
 ```scala
 import sttp.client4._
-import net.reactivecore.nativeio.sttp.NativeIoSyncBackend
+import net.reactivecore.nativeio.sttpclient.NativeIoSyncBackend
 
 @main def fetch(): Unit = {
   val backend = NativeIoSyncBackend()

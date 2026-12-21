@@ -1,4 +1,4 @@
-package net.reactivecore.nativeio.sttp
+package net.reactivecore.nativeio.sttpclient
 
 import java.io.{ByteArrayInputStream, InputStream}
 import java.nio.file.{Files, StandardCopyOption}
