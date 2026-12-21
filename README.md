@@ -8,6 +8,8 @@ Features:
 - [x] TLS Connections (client side only)
 - [x] HTTP Layer (client/server)
 - [x] HTTP/HTTPS Client with connection pool
+- [x] sttp client 4 Backend
+- [ ] HTTP Compression
 - [x] WebSocket Layer
 - [x] Tapir Server Integration.
 - [x] Works in [Scivolo](https://github.com/reactivecore/scivolo)
@@ -25,6 +27,7 @@ sbt cross projects, each with `shared`, `jvm` and `native` directories as needed
 | `http-ws`     | WebSockets for servers and clients | `net.reactivecore.nativeio.http.websocket` |
 | `http-server` | HTTP server on Ox                  | `net.reactivecore.nativeio.http.server`    |
 | `http-client` | HTTP client with connection pool   | `net.reactivecore.nativeio.http.client`    |
+| `sttp-client` | Backend for sttp client 4          | `net.reactivecore.nativeio.sttpclient`     |
 | `tapir`       | Server for tapir endpoints         | `net.reactivecore.nativeio.tapir`          |
 
 All `native-io` artifacts of an application must have the same version: the modules share internals. Versions 0.x
@@ -42,8 +45,8 @@ libraryDependencies ++= Seq(
 )
 ```
 
-The other modules are `native-io`, `native-io-http`, `native-io-http-ws`, `native-io-http-server` and
-`native-io-http-client`.
+The other modules are `native-io`, `native-io-http`, `native-io-http-ws`, `native-io-http-server`,
+`native-io-http-client` and `native-io-sttp-client`.
 
 ## Example
 
@@ -60,6 +63,22 @@ val hello = endpoint.get.in("hello")
 
 @main def run(): Unit = {
   NativeIoSyncServer().port(8080).addEndpoint(hello).startAndWait()
+}
+```
+
+An HTTP request with sttp:
+
+```scala
+import sttp.client4._
+import net.reactivecore.nativeio.sttpclient.NativeIoSyncBackend
+
+@main def fetch(): Unit = {
+  val backend = NativeIoSyncBackend()
+  try {
+    println(basicRequest.get(uri"https://example.com").send(backend).body)
+  } finally {
+    backend.close()
+  }
 }
 ```
 
