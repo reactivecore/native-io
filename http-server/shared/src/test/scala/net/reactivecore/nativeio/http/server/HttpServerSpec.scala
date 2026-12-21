@@ -134,9 +134,11 @@ class HttpServerSpec extends munit.FunSuite {
       }
     }
     withServer(options(events))(handler) { server =>
-      assertEquals(exchange(server, "/fatal")._1, StatusCode.InternalServerError)
-      assertEquals(exchange(server, "/timeout")._1, StatusCode.InternalServerError)
-      assertEquals(exchange(server, "/")._1, StatusCode.Ok)
+      Using.resource(new HttpClientConnection(connect(server))) { http =>
+        assertEquals(exchange(http, "/fatal")._1, StatusCode.InternalServerError)
+        assertEquals(exchange(http, "/timeout")._1, StatusCode.InternalServerError)
+        assertEquals(exchange(http, "/")._1, StatusCode.Ok)
+      }
     }
     val expected             = Seq(
       "failed POST /fatal",
