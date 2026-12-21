@@ -24,13 +24,13 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
    * Sends `request` over a pooled connection and hands the response to `handle`; the connection goes back to the pool
    * afterwards. It is closed instead when `handle` leaves a part of the body unread.
    *
-   * Waits for a connection while the limits of the client are reached. An idempotent request whose body is not a stream
+   * Waits for a connection while the limits of the client are reached. An idempotent request whose body is repeatable
    * is sent a second time, over a new connection, when a connection used before ends without a response.
    *
    * Follows up to `maxRedirects` of the options: after `303`, and after `301` or `302` to a `POST`, with a `GET`
    * without body; otherwise with the same method and body. A request to another origin leaves out `Host` and the
-   * credentials. A redirect that is not followed, also one that would send a stream body a second time, is the
-   * response.
+   * credentials. A redirect that is not followed, also one that would send a body that is not repeatable a second time,
+   * is the response.
    *
    * @param request
    *   the request
@@ -129,11 +129,8 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
       body: RequestBody,
       failure: IOException
   ): Boolean = {
-    val isStream = body match {
-      case _: RequestBody.Stream => true
-      case _                     => false
-    }
-    Method.isIdempotent(method) && !isStream && !http.responseBegun && !failure.isInstanceOf[SocketTimeoutException]
+    val isFresh = !http.responseBegun && !failure.isInstanceOf[SocketTimeoutException]
+    Method.isIdempotent(method) && body.isRepeatable && isFresh
   }
 
   /** Sends a request and reads the head of its response, also when the server stops reading the request. */
@@ -156,9 +153,9 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
 
   private def write(http: HttpClientConnection, head: RequestHead, body: RequestBody): Unit = {
     body match {
-      case RequestBody.Empty            => http.writeRequest(head)
-      case RequestBody.Bytes(bytes)     => http.writeRequest(head, bytes)
-      case RequestBody.Stream(_, write) =>
+      case RequestBody.Empty               => http.writeRequest(head)
+      case RequestBody.Bytes(bytes)        => http.writeRequest(head, bytes)
+      case RequestBody.Stream(_, write, _) =>
         val writer = http.startRequest(head)
         write(writer)
         writer.finish()

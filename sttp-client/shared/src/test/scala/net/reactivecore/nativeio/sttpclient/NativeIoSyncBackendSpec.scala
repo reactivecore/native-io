@@ -90,6 +90,23 @@ class NativeIoSyncBackendSpec extends munit.FunSuite {
     }
   }
 
+  test("sends a file body again after a redirect, but no input stream") {
+    val file                 = Files.write(Files.createTempFile("sttp", ".txt"), "file".getBytes)
+    val handler: HttpHandler = (connection, request, response) => {
+      if (request.head.target == "/old") {
+        readAll(request.body)
+        response.write(ResponseHead(StatusCode.Found, Seq(Header(HeaderNames.Location, "/new"))))
+      } else {
+        describe.handle(connection, request, response)
+      }
+    }
+    withBackend(handler) { (backend, server) =>
+      val post = basicRequest.post(server.addPath("old")).response(asStringAlways)
+      assertEquals(post.body(file).send(backend).body, "POST /new application/octet-stream file")
+      assertEquals(post.body(new ByteArrayInputStream("stream".getBytes)).send(backend).code, StatusCode.Found)
+    }
+  }
+
   test("an error status is a response") {
     withBackend((_, _, response) => response.write(ResponseHead(StatusCode.NotFound), "gone".getBytes)) {
       (backend, server) =>

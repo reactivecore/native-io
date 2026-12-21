@@ -37,9 +37,9 @@ final case class ClientRequest(
     val host         =
       if (headers.exists(_.is(HeaderNames.Host))) None else Some(Header(HeaderNames.Host, Origin.hostHeader(uri)))
     val length       = body match {
-      case RequestBody.Stream(Some(bytes), _) if !headers.exists(_.is(HeaderNames.ContentLength)) =>
+      case RequestBody.Stream(Some(bytes), _, _) if !headers.exists(_.is(HeaderNames.ContentLength)) =>
         Some(Header.contentLength(bytes))
-      case _                                                                                      => None
+      case _                                                                                         => None
     }
     RequestHead(method, target, host.toList ++ headers ++ length)
   }
@@ -66,6 +66,17 @@ enum RequestBody {
    *   the number of bytes `write` writes; `None` sends the body chunked
    * @param write
    *   writes the body to its argument
+   * @param repeatable
+   *   whether `write` writes the same body again on a second call; only then is the body sent a second time, after a
+   *   redirect or a connection that ended without a response
    */
-  case Stream(length: Option[Long], write: ByteWriter => Unit)
+  case Stream(length: Option[Long], write: ByteWriter => Unit, repeatable: Boolean = false)
+
+  /** Whether the body can be sent a second time. */
+  private[client] def isRepeatable: Boolean = {
+    this match {
+      case Stream(_, _, repeatable) => repeatable
+      case _                        => true
+    }
+  }
 }

@@ -38,7 +38,7 @@ private[client] object Redirects {
    *   the methods that a `301` or `302` turns into a `GET`
    * @return
    *   the next request, or `None` when `response` is no redirect, has no valid `Location` to a host over `http` or
-   *   `https`, or would need to send a stream body a second time
+   *   `https`, or would need to send a body that is not repeatable a second time
    */
   def next(request: ClientRequest, response: Response, toGet: Set[Method]): Option[ClientRequest] = {
     val status = response.head.status
@@ -67,10 +67,7 @@ private[client] object Redirects {
 
   /** Returns `request` unchanged when its body can be sent again. */
   private def repeated(request: ClientRequest): Option[ClientRequest] = {
-    request.body match {
-      case _: RequestBody.Stream => None
-      case _                     => Some(request)
-    }
+    Option.when(request.body.isRepeatable)(request)
   }
 
   /** Drops `Host` and the credentials from `headers`. */
