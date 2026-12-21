@@ -27,10 +27,15 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
    * Waits for a connection while the limits of the client are reached. An idempotent request whose body is not a stream
    * is sent a second time, over a new connection, when a connection used before ends without a response.
    *
+   * Follows up to `maxRedirects` of the options: after `303`, and after `301` or `302` to a `POST`, with a `GET`
+   * without body; otherwise with the same method and body. A request to another origin leaves out `Host` and the
+   * credentials. A redirect that is not followed, also one that would send a stream body a second time, is the
+   * response.
+   *
    * @param request
    *   the request
    * @param handle
-   *   receives the response, whatever its status; its body can be read until `handle` returns
+   *   receives the final response, whatever its status; its body can be read until `handle` returns
    * @return
    *   the result of `handle`
    * @throws IllegalArgumentException
@@ -44,11 +49,15 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
    * @throws InterruptedException
    *   when the thread is interrupted
    */
-  def send[T](request: ClientRequest)(handle: Response => T): T = send(request, options.requestTimeout)(handle)
+  def send[T](request: ClientRequest)(handle: Response => T): T = {
+    send(request, options.requestTimeout, options.maxRedirects)(handle)
+  }
 
-  /** Sends `request` as the public `send`, with `timeout` in place of the one in the options. */
-  private[nativeio] def send[T](request: ClientRequest, timeout: Option[FiniteDuration])(handle: Response => T): T = {
-    attempt(Origin.of(request.uri), request.head, request.body, timeout.map(_.fromNow), handle, isRetry = false)
+  /** Sends `request` as the public `send`, with `timeout` and `maxRedirects` in place of those in the options. */
+  private[nativeio] def send[T](request: ClientRequest, timeout: Option[FiniteDuration], maxRedirects: Int)(
+      handle: Response => T
+  ): T = {
+    follow(request, timeout.map(_.fromNow), maxRedirects, handle)
   }
 
   /**
@@ -57,15 +66,33 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
    */
   def close(): Unit = pool.close()
 
+  /** Sends `request`, follows up to `redirectsLeft` redirects, and hands the last response to `handle`. */
+  @tailrec
+  private def follow[T](
+      request: ClientRequest,
+      deadline: Option[Deadline],
+      redirectsLeft: Int,
+      handle: Response => T
+  ): T = {
+    val origin  = Origin.of(request.uri)
+    val outcome = attempt(origin, request.head, request.body, deadline, isRetry = false) { response =>
+      val next = if (redirectsLeft > 0) Redirects.next(request, response) else None
+      next.toLeft(handle(response))
+    }
+    outcome match {
+      case Left(redirected) => follow(redirected, deadline, redirectsLeft - 1, handle)
+      case Right(result)    => result
+    }
+  }
+
   @tailrec
   private def attempt[T](
       origin: Origin,
       head: RequestHead,
       body: RequestBody,
       deadline: Option[Deadline],
-      handle: Response => T,
       isRetry: Boolean
-  ): T = {
+  )(handle: Response => T): T = {
     val connection = pool.acquire(origin, deadline, fresh = isRetry)
     val result     =
       try {
@@ -81,7 +108,7 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
       }
     result match {
       case Some(value) => value
-      case None        => attempt(origin, head, body, deadline, handle, isRetry = true)
+      case None        => attempt(origin, head, body, deadline, isRetry = true)(handle)
     }
   }
 

@@ -16,6 +16,8 @@ import net.reactivecore.nativeio.http.HttpLimits
  *   longest time a connection stays unused before it is closed instead of used again
  * @param requestTimeout
  *   longest time of a request, from waiting for a connection to the end of the response body; `None` for no limit
+ * @param maxRedirects
+ *   most redirects a request follows, `0` for none
  * @param connect
  *   options of new connections; their timeout covers the TLS handshake too, and applies within `requestTimeout`
  * @param tls
@@ -28,6 +30,7 @@ final case class HttpClientOptions(
     maxConnections: Int = HttpClientOptions.DefaultMaxConnections,
     idleTimeout: FiniteDuration = HttpClientOptions.DefaultIdleTimeout,
     requestTimeout: Option[FiniteDuration] = Some(HttpClientOptions.DefaultRequestTimeout),
+    maxRedirects: Int = 0,
     connect: ConnectOptions = ConnectOptions(),
     tls: TlsClientOptions = TlsClientOptions(),
     limits: HttpLimits = HttpLimits()
@@ -36,6 +39,7 @@ final case class HttpClientOptions(
   require(maxConnections > 0, s"Invalid maxConnections: $maxConnections")
   require(idleTimeout > Duration.Zero, s"Invalid idleTimeout: $idleTimeout")
   require(requestTimeout.forall(_ > Duration.Zero), s"Invalid requestTimeout: $requestTimeout")
+  require(maxRedirects >= 0, s"Invalid maxRedirects: $maxRedirects")
 }
 
 /** Defaults of [[HttpClientOptions]]. */
