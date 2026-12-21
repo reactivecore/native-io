@@ -1,5 +1,7 @@
 package net.reactivecore.nativeio.http.client
 
+import scala.util.Try
+
 import sttp.model.{Header, HeaderNames, Method, StatusCode, Uri}
 
 import net.reactivecore.nativeio.http.Response
@@ -16,7 +18,7 @@ private[client] object Redirects {
     StatusCode.PermanentRedirect
   )
 
-  /** Statuses after which a `POST` turns into a `GET`. */
+  /** Statuses after which the methods of [[RedirectRules.toGet]] turn into a `GET`. */
   private val PostToGet = Set(StatusCode.MovedPermanently, StatusCode.Found)
 
   /** Headers that describe the body; dropped along with it. */
@@ -32,27 +34,29 @@ private[client] object Redirects {
   /**
    * Returns the request that follows `response` to `request`.
    *
+   * @param toGet
+   *   the methods that a `301` or `302` turns into a `GET`
    * @return
-   *   the next request, or `None` when `response` is no redirect, has no valid `Location` to `http` or `https`, or
-   *   would need to send a stream body a second time
+   *   the next request, or `None` when `response` is no redirect, has no valid `Location` to a host over `http` or
+   *   `https`, or would need to send a stream body a second time
    */
-  def next(request: ClientRequest, response: Response): Option[ClientRequest] = {
+  def next(request: ClientRequest, response: Response, toGet: Set[Method]): Option[ClientRequest] = {
     val status = response.head.status
     for {
       location <- response.head.header(HeaderNames.Location)
       if Statuses(status)
       parsed   <- Uri.parse(location).toOption
-      target    = request.uri.resolve(parsed)
-      if target.scheme.exists(scheme => scheme == "http" || scheme == "https")
-      moved    <- if (becomesGet(request.method, status)) Some(asGet(request)) else repeated(request)
+      target   <- Try(request.uri.resolve(parsed)).toOption
+      if target.scheme.exists(scheme => scheme == "http" || scheme == "https") && target.host.exists(_.nonEmpty)
+      moved    <- if (becomesGet(request.method, status, toGet)) Some(asGet(request)) else repeated(request)
     } yield {
       val headers = if (Origin.of(target) == Origin.of(request.uri)) moved.headers else crossOrigin(moved.headers)
       moved.copy(uri = target, headers = headers)
     }
   }
 
-  private def becomesGet(method: Method, status: StatusCode): Boolean = {
-    method != Method.HEAD && (status == StatusCode.SeeOther || PostToGet(status) && method == Method.POST)
+  private def becomesGet(method: Method, status: StatusCode, toGet: Set[Method]): Boolean = {
+    method != Method.HEAD && (status == StatusCode.SeeOther || PostToGet(status) && toGet(method))
   }
 
   /** Returns `request` as a `GET` without body. */

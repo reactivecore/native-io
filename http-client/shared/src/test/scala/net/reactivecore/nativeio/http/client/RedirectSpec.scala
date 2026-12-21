@@ -11,11 +11,18 @@ import net.reactivecore.nativeio.http.server.{HttpHandler, TestServers}
 
 class RedirectSpec extends munit.FunSuite {
 
-  /** Redirects `/<status>/<rest>` to `/<rest>` and `/elsewhere` to `/echo` on `localhost`; echoes anything else. */
+  /**
+   * Redirects `/<status>/<rest>` to `/<rest>`, `/elsewhere` to `/echo` on `localhost`, `/nohost` to a URI without host
+   * and `/invalid` to one that cannot be resolved; echoes anything else.
+   */
   private val handler: HttpHandler = (connection, request, response) => {
     val head = request.head
     val body = new String(readAll(request.body))
     head.target match {
+      case "/nohost"                                 =>
+        response.write(ResponseHead(StatusCode.Found, Seq(Header(HeaderNames.Location, "http:x"))), Array.empty)
+      case "/invalid"                                =>
+        response.write(ResponseHead(StatusCode.Found, Seq(Header(HeaderNames.Location, "//"))), Array.empty)
       case "/elsewhere"                              =>
         val location = s"http://localhost:${connection.local.getPort}/echo"
         response.write(ResponseHead(StatusCode.Found, Seq(Header(HeaderNames.Location, location))), Array.empty)
@@ -64,11 +71,13 @@ class RedirectSpec extends munit.FunSuite {
     }
   }
 
-  test("the limit and a stream body end following, the redirect is the response") {
+  test("the limit, a stream body and an invalid target end following, the redirect is the response") {
     withClient(maxRedirects = 1) { (client, server) =>
       val stream = RequestBody.Stream(Some(1), writeAll(_, "x".getBytes))
       assertEquals(fetch(client, ClientRequest(Method.GET, server.withWholePath("301/302/echo")))._1, 302)
       assertEquals(fetch(client, ClientRequest(Method.POST, server.withWholePath("307/echo"), body = stream))._1, 307)
+      assertEquals(fetch(client, ClientRequest(Method.GET, server.withWholePath("nohost")))._1, 302)
+      assertEquals(fetch(client, ClientRequest(Method.GET, server.withWholePath("invalid")))._1, 302)
     }
     withClient(maxRedirects = 0) { (client, server) =>
       assertEquals(fetch(client, ClientRequest(Method.GET, server.withWholePath("301/echo")))._1, 301)

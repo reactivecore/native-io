@@ -50,14 +50,18 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
    *   when the thread is interrupted
    */
   def send[T](request: ClientRequest)(handle: Response => T): T = {
-    send(request, options.requestTimeout, options.maxRedirects)(handle)
+    val rules = RedirectRules(max = options.maxRedirects, toGet = Set(Method.POST))
+    send(request, options.requestTimeout, rules)((response, _) => handle(response))
   }
 
-  /** Sends `request` as the public `send`, with `timeout` and `maxRedirects` in place of those in the options. */
-  private[nativeio] def send[T](request: ClientRequest, timeout: Option[FiniteDuration], maxRedirects: Int)(
-      handle: Response => T
+  /**
+   * Sends `request` as the public `send`, with `timeout` and `rules` in place of the options; `handle` also receives
+   * whether the response is a redirect that the limit of `rules` left unfollowed.
+   */
+  private[nativeio] def send[T](request: ClientRequest, timeout: Option[FiniteDuration], rules: RedirectRules)(
+      handle: (Response, Boolean) => T
   ): T = {
-    follow(request, timeout.map(_.fromNow), maxRedirects, handle)
+    follow(request, timeout.map(_.fromNow), rules, rules.max, handle)
   }
 
   /**
@@ -66,21 +70,27 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
    */
   def close(): Unit = pool.close()
 
-  /** Sends `request`, follows up to `redirectsLeft` redirects, and hands the last response to `handle`. */
+  /**
+   * Sends `request`, follows up to `redirectsLeft` redirects, and hands the last response to `handle`, along with
+   * whether it is a redirect left unfollowed.
+   */
   @tailrec
   private def follow[T](
       request: ClientRequest,
       deadline: Option[Deadline],
+      rules: RedirectRules,
       redirectsLeft: Int,
-      handle: Response => T
+      handle: (Response, Boolean) => T
   ): T = {
     val origin  = Origin.of(request.uri)
     val outcome = attempt(origin, request.head, request.body, deadline, isRetry = false) { response =>
-      val next = if (redirectsLeft > 0) Redirects.next(request, response) else None
-      next.toLeft(handle(response))
+      Redirects.next(request, response, rules.toGet) match {
+        case Some(next) if redirectsLeft > 0 => Left(next)
+        case next                            => Right(handle(response, next.isDefined))
+      }
     }
     outcome match {
-      case Left(redirected) => follow(redirected, deadline, redirectsLeft - 1, handle)
+      case Left(redirected) => follow(redirected, deadline, rules, redirectsLeft - 1, handle)
       case Right(result)    => result
     }
   }
@@ -155,3 +165,13 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
     }
   }
 }
+
+/**
+ * How a request follows redirects.
+ *
+ * @param max
+ *   the most redirects to follow
+ * @param toGet
+ *   the methods that are followed with a `GET` after `301` or `302`
+ */
+private[nativeio] final case class RedirectRules(max: Int, toGet: Set[Method])
