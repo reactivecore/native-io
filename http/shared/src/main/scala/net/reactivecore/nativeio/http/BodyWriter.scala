@@ -8,7 +8,8 @@ import net.reactivecore.nativeio.ByteWriter
  * Sends the body of one message.
  *
  * Bytes may be held back until `flush` or `finish`. `write` throws `IllegalArgumentException` for more bytes than the
- * `Content-Length` of the message, and `IllegalStateException` after `finish`.
+ * `Content-Length` of the message, and `IllegalStateException` after `finish`. After a failed write, every further
+ * write fails; the response of a request can still be read.
  */
 trait BodyWriter extends ByteWriter {
 

@@ -159,7 +159,7 @@ final class HttpServerConnection(connection: Connection, limits: HttpLimits = Ht
     output.flush()
     keepsConnection = false
     current = State.Switched
-    new SwitchedConnection(input, connection)
+    new SwitchedConnection(input, () => input.hasBuffered, connection)
   }
 
   /** Lets the next response end the connection with `Connection: close`, whatever the request asks for. */

@@ -11,9 +11,10 @@ import sttp.model.{Header, Method, StatusCode}
 import sttp.tapir._
 import sttp.tapir.server.model.EndpointExtensions._
 
+import net.reactivecore.nativeio.Eventually.Options
 import net.reactivecore.nativeio.TestConnections.writeAll
 import net.reactivecore.nativeio.http.{HttpClientConnection, RequestHead}
-import net.reactivecore.nativeio.http.server.TestServers.{awaitCondition, connect}
+import net.reactivecore.nativeio.http.server.TestServers.connect
 import net.reactivecore.nativeio.tapir.TapirTestServers._
 
 class TapirFileSpec extends munit.FunSuite {
@@ -26,7 +27,7 @@ class TapirFileSpec extends munit.FunSuite {
     }
     withEndpoints(List(upload)) { server =>
       assertEquals(send(server, Method.POST, target = "/upload", body = "content").body, "content")
-      awaitCondition(!received.get.exists())
+      eventually(assert(!received.get.exists()))
     }
   }
 
@@ -46,8 +47,7 @@ class TapirFileSpec extends munit.FunSuite {
     val upload      = endpoint.post.in("upload").in(fileBody).out(stringBody).handleSuccess(_ => "")
     withEndpoints(List(upload), options) { server =>
       assertEquals(send(server, Method.POST, target = "/upload", body = "content").status, StatusCode.Ok)
-      awaitCondition(permissions.get != null)
-      assertEquals(permissions.get, "rw-------")
+      eventually(assertEquals(permissions.get, "rw-------"))
     }
   }
 

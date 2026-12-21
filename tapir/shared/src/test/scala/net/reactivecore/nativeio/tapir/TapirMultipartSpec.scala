@@ -8,9 +8,9 @@ import sttp.model.{Header, Method, Part, StatusCode}
 import sttp.tapir._
 import sttp.tapir.generic.auto._
 
+import net.reactivecore.nativeio.Eventually.Options
 import net.reactivecore.nativeio.TestConnections.readAll
 import net.reactivecore.nativeio.http.multipart.{Multipart, MultipartReader}
-import net.reactivecore.nativeio.http.server.TestServers.awaitCondition
 import net.reactivecore.nativeio.tapir.TapirTestServers._
 
 class TapirMultipartSpec extends munit.FunSuite {
@@ -29,7 +29,7 @@ class TapirMultipartSpec extends munit.FunSuite {
     withEndpoints(List(upload)) { server =>
       val reply = send(server, Method.POST, "/upload", formData, other + text + filePart + "--AAB--\r\n")
       assertEquals(reply.body, "hello a.txt content")
-      awaitCondition(!received.get.exists())
+      eventually(assert(!received.get.exists()))
     }
   }
 

@@ -14,7 +14,8 @@ private[nativeio] object Connector {
   }
 
   /**
-   * Connects to the first of `addresses` that accepts.
+   * Connects to the first of `addresses` that accepts. Each address gets an equal share of the time left until
+   * `deadline`; one that does not answer within it is passed over.
    *
    * @throws IOException
    *   when no address accepts: the last failure, with the earlier ones suppressed
@@ -44,17 +45,23 @@ private[nativeio] object Connector {
         val result =
           try {
             Deadlines.check(deadline)
-            Right(TcpPlatform.connect(new InetSocketAddress(address, port), options, deadline))
+            val ownDeadline = deadline.map(share(_, addresses.size))
+            Right(TcpPlatform.connect(new InetSocketAddress(address, port), options, ownDeadline))
           } catch {
             case e: IOException => Left(e)
           }
         result match {
-          case Right(connection)                     => connection
-          case Left(failure: SocketTimeoutException) => throw combined(failure :: failures, port)
-          case Left(failure)                         => attempt(rest, port, options, deadline, failure :: failures)
+          case Right(connection)                                                   => connection
+          case Left(failure: SocketTimeoutException) if Deadlines.passed(deadline) =>
+            throw combined(failure :: failures, port)
+          case Left(failure)                                                       =>
+            attempt(rest, port, options, deadline, failure :: failures)
         }
     }
   }
+
+  /** Returns the deadline of one of `count` addresses that share the time left until `deadline`. */
+  private def share(deadline: Deadline, count: Int): Deadline = Deadline.now + deadline.timeLeft / count
 
   private def combined(failures: List[IOException], port: Int): IOException = {
     failures match {

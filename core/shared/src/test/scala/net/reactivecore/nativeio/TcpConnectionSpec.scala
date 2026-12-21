@@ -1,8 +1,11 @@
 package net.reactivecore.nativeio
 
+import java.io.IOException
 import java.net.{ConnectException, InetAddress, UnknownHostException}
+import scala.concurrent.duration._
 import scala.util.Using
 
+import net.reactivecore.nativeio.Eventually.Options
 import net.reactivecore.nativeio.TestConnections._
 
 class TcpConnectionSpec extends munit.FunSuite {
@@ -36,6 +39,34 @@ class TcpConnectionSpec extends munit.FunSuite {
     }
   }
 
+  test("is readable while bytes or the end of the stream wait, not while idle") {
+    withListener() { listener =>
+      Using.Manager { use =>
+        val client = use(connect(listener))
+        val server = use(listener.accept())
+        assert(!client.isReadable)
+        writeAll(server, Array[Byte](0))
+        eventually(assert(client.isReadable))
+        assertEquals(readByte(client), 0.toByte)
+        assert(!client.isReadable)
+        server.close()
+        eventually(assert(client.isReadable))
+        assertEquals(client.read(new Array[Byte](1), 0, 1), -1)
+      }.get
+    }
+  }
+
+  test("a read fails after `isReadable` found a connection reset") {
+    withListener() { listener =>
+      Using.Manager { use =>
+        val client = use(connect(listener))
+        SocketState.reset(use(listener.accept()))
+        eventually(assert(client.isReadable))
+        intercept[IOException](client.read(new Array[Byte](1), 0, 1))
+      }.get
+    }
+  }
+
   test("a refused connection throws ConnectException") {
     val port = withListener()(_.localAddress.getPort)
     intercept[ConnectException](TcpConnection.connect("127.0.0.1", port))
@@ -50,6 +81,17 @@ class TcpConnectionSpec extends munit.FunSuite {
       val addresses = List(InetAddress.getByName("::1"), InetAddress.getByName("127.0.0.1"))
       Using.resource(Connector.connectFirst(addresses, listener.localAddress.getPort, TcpOptions())) { connection =>
         assertEquals(connection.remoteAddress.getAddress, InetAddress.getByName("127.0.0.1"))
+      }
+    }
+  }
+
+  test("passes over an address that does not answer within its share of the timeout") {
+    withListener() { listener =>
+      val addresses = List(InetAddress.getByName(UnroutableHost), InetAddress.getByName("127.0.0.1"))
+      val deadline  = Some(Deadline.now + 2.seconds)
+      Using.resource(Connector.connectFirst(addresses, listener.localAddress.getPort, TcpOptions(), deadline)) {
+        connection =>
+          assertEquals(connection.remoteAddress.getAddress, InetAddress.getByName("127.0.0.1"))
       }
     }
   }

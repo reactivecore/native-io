@@ -6,6 +6,7 @@ import java.nio.file.{Files, Path}
 import scala.concurrent.duration._
 import scala.util.Using
 
+import net.reactivecore.nativeio.Eventually.Options
 import net.reactivecore.nativeio.TestConnections._
 
 class TlsSpec extends munit.FunSuite {
@@ -118,6 +119,18 @@ class TlsSpec extends munit.FunSuite {
       assert(new String(readAll(client)).startsWith("HTTP/1.0 200"))
       client.shutdownOutput()
       assertEquals(readAll(client).length, 0)
+    }
+  }
+
+  test("is readable while plain text waits or once the peer is gone, not while idle") {
+    withClient("-quiet") { (server, client) =>
+      assert(!client.isReadable)
+      server.send("x".getBytes)
+      eventually(assert(client.isReadable))
+      assertEquals(new String(readExactly(client, 1)), "x")
+      assert(!client.isReadable)
+      server.close()
+      eventually(assert(client.isReadable))
     }
   }
 

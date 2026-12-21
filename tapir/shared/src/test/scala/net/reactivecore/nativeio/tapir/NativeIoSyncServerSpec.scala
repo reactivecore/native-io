@@ -9,7 +9,8 @@ import sttp.model.{Method, StatusCode}
 import sttp.tapir._
 
 import net.reactivecore.nativeio.{Fork, TcpListener}
-import net.reactivecore.nativeio.http.server.TestServers.{awaitCondition, awaitOpen, connect}
+import net.reactivecore.nativeio.Eventually.Options
+import net.reactivecore.nativeio.http.server.TestServers.{awaitOpen, connect}
 import net.reactivecore.nativeio.tapir.TapirTestServers._
 
 class NativeIoSyncServerSpec extends munit.FunSuite {
@@ -42,11 +43,11 @@ class NativeIoSyncServerSpec extends munit.FunSuite {
       val running = forkCancellable {
         NativeIoSyncServer().host("127.0.0.1").port(port).addEndpoints(List(echo, slow)).startAndWait()
       }
-      awaitCondition(Try(connect(port).close()).isSuccess)
+      eventually(assert(Try(connect(port).close()).isSuccess))
       val client  = new Fork(send(connect(port), Method.GET, target = "/slow", headers = Nil, body = ""))
       awaitOpen(started)
       running.cancelNow()
-      awaitCondition(Try(connect(port).close()).isFailure)
+      eventually(assert(Try(connect(port).close()).isFailure))
       release.countDown()
       val reply   = client.join().toTry.get
       assertEquals((reply.status, reply.body), (StatusCode.Ok, "done"))

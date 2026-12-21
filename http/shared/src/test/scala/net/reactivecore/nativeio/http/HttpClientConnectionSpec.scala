@@ -142,6 +142,14 @@ class HttpClientConnectionSpec extends munit.FunSuite {
     intercept[IllegalStateException](malformed.readResponse())
   }
 
+  test("reads the response after writing a head larger than the buffer failed") {
+    val connection = new MemoryConnection("HTTP/1.1 431 Too Large\r\nContent-Length: 0\r\n\r\n")
+    val http       = new HttpClientConnection(connection)
+    connection.interruptNextWrite()
+    assert(new Fork(http.writeRequest(get.copy(target = "/" + "a" * 10000))).join().isLeft)
+    assertEquals(http.readResponse().head.status.code, 431)
+  }
+
   test("sends nothing for an invalid request") {
     val requests = Seq(
       RequestHead(Method.POST, "/"),

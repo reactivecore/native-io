@@ -9,12 +9,17 @@ import net.reactivecore.nativeio.{ByteReader, Connection}
  *
  * @param input
  *   reads what the HTTP layer read ahead, then from `connection`
+ * @param hasBuffered
+ *   returns whether bytes the HTTP layer read ahead wait in `input`
  * @param connection
  *   the underlying connection; takes everything but reading
  */
-private[http] final class SwitchedConnection(input: ByteReader, connection: Connection) extends Connection {
+private[http] final class SwitchedConnection(input: ByteReader, hasBuffered: () => Boolean, connection: Connection)
+    extends Connection {
 
   def read(buffer: Array[Byte], offset: Int, length: Int): Int = input.read(buffer, offset, length)
+
+  def isReadable: Boolean = hasBuffered() || connection.isReadable
 
   def write(buffer: Array[Byte], offset: Int, length: Int): Unit = connection.write(buffer, offset, length)
 

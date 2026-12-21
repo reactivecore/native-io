@@ -43,20 +43,6 @@ object TestServers {
     }
   }
 
-  /** Waits until `condition` holds; fails when it does not within `Fork.TimeoutMillis`. */
-  def awaitCondition(condition: => Boolean): Unit = {
-    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Fork.TimeoutMillis)
-    while (!condition) {
-      if (System.nanoTime() > deadline) {
-        throw new AssertionError(s"Condition not met within ${Fork.TimeoutMillis} ms")
-      }
-      Thread.sleep(PollMillis)
-    }
-  }
-
-  /** Milliseconds between two checks of a condition. */
-  private val PollMillis = 5L
-
   /** Connects to `server` without HTTP. */
   def connect(server: HttpServer): TcpConnection = connect(server.localAddress.getPort)
 

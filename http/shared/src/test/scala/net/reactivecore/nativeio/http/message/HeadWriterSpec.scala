@@ -7,7 +7,7 @@ import net.reactivecore.nativeio.http.{HttpVersion, MemoryConnection, RequestHea
 class HeadWriterSpec extends munit.FunSuite {
   test("writes a request head") {
     val head = RequestHead(Method.GET, "/a", Seq(Header("Host", "x"), Header("A", "é")))
-    assertEquals(written(HeadWriter.writeRequest(_, head)), "GET /a HTTP/1.1\r\nHost: x\r\nA: é\r\n\r\n")
+    assertEquals(written(_.writeText(HeadWriter.renderRequest(head))), "GET /a HTTP/1.1\r\nHost: x\r\nA: é\r\n\r\n")
   }
 
   test("writes a response head without a reason") {
@@ -25,7 +25,7 @@ class HeadWriterSpec extends munit.FunSuite {
       RequestHead(Method("GET /"), "/"),
       RequestHead(Method.GET, "/a b"),
       RequestHead(Method.GET, "")
-    ).foreach(head => assertRefused(HeadWriter.writeRequest(_, head)))
+    ).foreach(head => assertRefused(_.writeText(HeadWriter.renderRequest(head))))
   }
 
   test("refuses invalid status codes, writing nothing") {
@@ -40,7 +40,7 @@ class HeadWriterSpec extends munit.FunSuite {
       Header("A: b\r\nC", "d"),
       Header("", "a")
     ).foreach { header =>
-      assertRefused(HeadWriter.writeRequest(_, RequestHead(Method.GET, "/", Seq(header))))
+      assertRefused(_.writeText(HeadWriter.renderRequest(RequestHead(Method.GET, "/", Seq(header)))))
       assertRefused(HeadWriter.writeResponse(_, ResponseHead(StatusCode.Ok, Seq(header))))
       assertRefused(HeadWriter.writeLastChunk(_, Seq(header)))
     }

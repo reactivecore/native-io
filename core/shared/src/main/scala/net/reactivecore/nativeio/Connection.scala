@@ -36,6 +36,12 @@ trait Connection extends ByteReader with ByteWriter with AutoCloseable {
    */
   def write(buffer: Array[Byte], offset: Int, length: Int): Unit
 
+  /**
+   * Returns whether a read would return at once: bytes or the end of the stream are waiting, a read fails, or the
+   * connection is closed. Never blocks. Counts as a read: it must not run while another thread reads.
+   */
+  def isReadable: Boolean
+
   /** Returns the deadline of reads, also when it has passed, or `None` when there is none. */
   def readDeadline: Option[Deadline]
 
