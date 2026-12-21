@@ -54,12 +54,8 @@ final class OpenSslServer(directory: Path, arguments: String*) extends AutoClose
 
   /** Waits until `condition` holds for the output. */
   def awaitOutput(condition: Array[Byte] => Boolean): Unit = {
-    val deadline = System.currentTimeMillis() + Fork.TimeoutMillis
-    while (!condition(output)) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError(s"Unexpected server output: ${new String(output.take(4096))}")
-      }
-      Thread.sleep(10)
+    Eventually.Options.eventually {
+      munit.Assertions.assert(condition(output), s"Unexpected server output: ${new String(output.take(4096))}")
     }
   }
 

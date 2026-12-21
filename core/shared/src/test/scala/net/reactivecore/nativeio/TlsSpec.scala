@@ -6,6 +6,7 @@ import java.nio.file.{Files, Path}
 import scala.concurrent.duration._
 import scala.util.Using
 
+import net.reactivecore.nativeio.Eventually.Options
 import net.reactivecore.nativeio.TestConnections._
 
 class TlsSpec extends munit.FunSuite {
@@ -125,11 +126,11 @@ class TlsSpec extends munit.FunSuite {
     withClient("-quiet") { (server, client) =>
       assert(!client.isReadable)
       server.send("x".getBytes)
-      awaitReadable(client)
+      eventually(assert(client.isReadable))
       assertEquals(new String(readExactly(client, 1)), "x")
       assert(!client.isReadable)
       server.close()
-      awaitReadable(client)
+      eventually(assert(client.isReadable))
     }
   }
 

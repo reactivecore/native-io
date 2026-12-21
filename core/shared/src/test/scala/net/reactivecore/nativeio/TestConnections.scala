@@ -24,17 +24,6 @@ object TestConnections {
     TcpConnection.connect(host, listener.localAddress.getPort)
   }
 
-  /** Waits until `connection` is readable; fails when it does not become so within `Fork.TimeoutMillis`. */
-  def awaitReadable(connection: Connection): Unit = {
-    val deadline = System.currentTimeMillis() + Fork.TimeoutMillis
-    while (!connection.isReadable) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError(s"Not readable within ${Fork.TimeoutMillis} ms")
-      }
-      Thread.sleep(1)
-    }
-  }
-
   /** Writes all of `bytes`. */
   def writeAll(writer: ByteWriter, bytes: Array[Byte]): Unit = writer.write(bytes, 0, bytes.length)
 

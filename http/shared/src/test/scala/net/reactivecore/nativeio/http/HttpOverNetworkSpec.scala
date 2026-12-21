@@ -8,6 +8,7 @@ import scala.util.Using
 import sttp.model.{Header, Method, StatusCode}
 
 import net.reactivecore.nativeio.{Fork, OpenSslServer, Tls, TlsClientOptions, TlsVerification}
+import net.reactivecore.nativeio.Eventually.Options
 import net.reactivecore.nativeio.TestConnections._
 
 class HttpOverNetworkSpec extends munit.FunSuite {
@@ -71,7 +72,7 @@ class HttpOverNetworkSpec extends munit.FunSuite {
         http.readResponse()
         assert(http.isReusable)
         server.close()
-        awaitReadable(client)
+        eventually(assert(client.isReadable))
         assert(!http.isReusable)
       }.get
     }

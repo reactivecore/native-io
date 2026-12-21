@@ -2,7 +2,9 @@ package net.reactivecore.nativeio
 
 import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.{CountDownLatch, TimeUnit}
+import java.util.concurrent.CountDownLatch
+
+import net.reactivecore.nativeio.Eventually.Options
 
 class ResolverSpec extends munit.FunSuite {
 
@@ -26,7 +28,7 @@ class ResolverSpec extends munit.FunSuite {
     })
     val running  = (0 until Resolver.MaxConcurrentLookups).map(i => new Fork(resolver.resolve(s"running-$i")))
     running.foreach(_.awaitParked())
-    awaitCount(started, Resolver.MaxConcurrentLookups)
+    eventually(assertEquals(started.get, Resolver.MaxConcurrentLookups))
     val queued   = new Fork(resolver.resolve("queued"))
     queued.awaitParked()
     queued.thread.interrupt()
@@ -47,7 +49,7 @@ class ResolverSpec extends munit.FunSuite {
       InetAddress.getAllByName(host)
     })
     val hanging  = (0 until Resolver.MaxConcurrentLookups).map(i => new Fork(resolver.resolve(s"hanging-$i")))
-    awaitCount(started, Resolver.MaxConcurrentLookups)
+    eventually(assertEquals(started.get, Resolver.MaxConcurrentLookups))
     val literals = new Fork(Seq("127.0.0.1", "::1").flatMap(resolver.resolve(_)))
     assertEquals(literals.join().toTry.get.map(_.getHostAddress), Seq("127.0.0.1", "0:0:0:0:0:0:0:1"))
     hanging.foreach(_.thread.interrupt())
@@ -59,13 +61,5 @@ class ResolverSpec extends munit.FunSuite {
     val nonLiterals = Seq("example.org", "256.0.0.1", "1.2.3", "1.2.3.4.5", "cafe", "")
     assertEquals(literals.filterNot(Resolver.isIpLiteral), Nil)
     assertEquals(nonLiterals.filter(Resolver.isIpLiteral), Nil)
-  }
-
-  private def awaitCount(counter: AtomicInteger, expected: Int): Unit = {
-    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Fork.TimeoutMillis)
-    while (counter.get < expected && System.nanoTime() < deadline) {
-      Thread.sleep(1)
-    }
-    assertEquals(counter.get, expected)
   }
 }

@@ -4,6 +4,7 @@ import sttp.model.{HeaderNames, Method}
 import sttp.tapir._
 import sttp.ws.{WebSocketClosed, WebSocketFrame}
 
+import net.reactivecore.nativeio.Eventually.Options
 import net.reactivecore.nativeio.Fork
 import net.reactivecore.nativeio.http.server.{HttpServer, RecordedEvents, TestServers}
 import net.reactivecore.nativeio.http.websocket.WebSocket
@@ -45,7 +46,7 @@ class TapirWebSocketSpec extends munit.FunSuite {
       val socket     = WebSocket.connect(connection, "localhost", "/", Seq("echo"))
       connection.write(Array(0x81, 0x01, 'x').map(_.toByte), 0, 3)
       assertEquals(Some(socket.receive()).collect { case close: WebSocketFrame.Close => close.statusCode }, Some(1002))
-      TestServers.awaitCondition(events.lines.nonEmpty)
+      eventually(assert(events.lines.nonEmpty))
     }
     assertEquals(events.lines, Seq("handled GET / 101"))
   }

@@ -9,6 +9,7 @@ import scala.util.{Try, Using}
 import ox.{never, supervised}
 import sttp.model.StatusCode
 
+import net.reactivecore.nativeio.Eventually.Options
 import net.reactivecore.nativeio.Fork
 import net.reactivecore.nativeio.TestConnections.{ShortMillis, readAll}
 import net.reactivecore.nativeio.http.{HttpClientConnection, ResponseHead}
@@ -35,7 +36,7 @@ class ShutdownSpec extends munit.FunSuite {
         awaitOpen(started)
         val stopped = new Fork(server.stop())
         assertEquals(readAll(idle).length, 0)
-        awaitCondition(Try(connect(server).close()).isFailure)
+        eventually(assert(Try(connect(server).close()).isFailure))
         release.countDown()
         assertEquals(running.join(), Right((StatusCode.Ok, "done")))
         assert(!busy.isReusable)

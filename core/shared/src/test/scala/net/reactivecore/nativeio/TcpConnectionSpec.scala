@@ -5,6 +5,7 @@ import java.net.{ConnectException, InetAddress, UnknownHostException}
 import scala.concurrent.duration._
 import scala.util.Using
 
+import net.reactivecore.nativeio.Eventually.Options
 import net.reactivecore.nativeio.TestConnections._
 
 class TcpConnectionSpec extends munit.FunSuite {
@@ -45,11 +46,11 @@ class TcpConnectionSpec extends munit.FunSuite {
         val server = use(listener.accept())
         assert(!client.isReadable)
         writeAll(server, Array[Byte](0))
-        awaitReadable(client)
+        eventually(assert(client.isReadable))
         assertEquals(readByte(client), 0.toByte)
         assert(!client.isReadable)
         server.close()
-        awaitReadable(client)
+        eventually(assert(client.isReadable))
         assertEquals(client.read(new Array[Byte](1), 0, 1), -1)
       }.get
     }
@@ -60,7 +61,7 @@ class TcpConnectionSpec extends munit.FunSuite {
       Using.Manager { use =>
         val client = use(connect(listener))
         SocketState.reset(use(listener.accept()))
-        awaitReadable(client)
+        eventually(assert(client.isReadable))
         intercept[IOException](client.read(new Array[Byte](1), 0, 1))
       }.get
     }
