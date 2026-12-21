@@ -3,11 +3,10 @@ package net.reactivecore.nativeio.tls
 import java.io.IOException
 import java.nio.channels.ClosedChannelException
 import java.util.Objects
-import java.util.concurrent.locks.ReentrantLock
 import scala.annotation.tailrec
 import scala.concurrent.duration.Deadline
 
-import net.reactivecore.nativeio.{Connection, Deadlines, ReadAhead, TlsException}
+import net.reactivecore.nativeio.{Connection, Deadlines, Lock, ReadAhead, TlsException}
 
 /**
  * Runs a TLS engine over `connection`.
@@ -16,8 +15,8 @@ import net.reactivecore.nativeio.{Connection, Deadlines, ReadAhead, TlsException
  * bytes a read produces wait for the next write.
  */
 private[nativeio] final class TlsConnection(connection: Connection, engine: TlsEngine) extends Connection {
-  private val readLock  = new ReentrantLock()
-  private val writeLock = new ReentrantLock()
+  private val readLock  = Lock()
+  private val writeLock = Lock()
   private val received  = new Array[Byte](TlsConnection.ReceiveBufferSize)
 
   // Guarded by the engine's monitor
@@ -56,7 +55,7 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
     if (length == 0) {
       0
     } else {
-      locked(readLock) {
+      readLock.lockedInterruptibly {
         checkOpen()
         Deadlines.check(readDeadline)
         if (readAhead.isEmpty) {
@@ -69,7 +68,7 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
   }
 
   def isReadable: Boolean = {
-    locked(readLock) {
+    readLock.lockedInterruptibly {
       try {
         readAhead.fill(decrypt(_, _, _, waits = false))
       } catch {
@@ -81,7 +80,7 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
   def write(buffer: Array[Byte], offset: Int, length: Int): Unit = {
     Objects.checkFromIndexSize(offset, length, buffer.length)
     if (length > 0) {
-      locked(writeLock) {
+      writeLock.lockedInterruptibly {
         changeOutput(OutputState.Open) {
           (offset until offset + length by TlsEngine.MaxRecordSize).foreach { position =>
             val count = math.min(TlsEngine.MaxRecordSize, offset + length - position)
@@ -93,7 +92,7 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
   }
 
   def shutdownOutput(): Unit = {
-    locked(writeLock) {
+    writeLock.lockedInterruptibly {
       if (output != OutputState.Closed) {
         changeOutput(OutputState.Closed) {
           send(_.closeOutput())
@@ -200,15 +199,6 @@ private[nativeio] final class TlsConnection(connection: Connection, engine: TlsE
       case e: TlsException =>
         failure = Some(e)
         throw e
-    }
-  }
-
-  private def locked[A](lock: ReentrantLock)(body: => A): A = {
-    lock.lockInterruptibly()
-    try {
-      body
-    } finally {
-      lock.unlock()
     }
   }
 }

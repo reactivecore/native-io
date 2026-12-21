@@ -2,9 +2,10 @@ package net.reactivecore.nativeio.http.websocket
 
 import java.io.IOException
 import java.nio.charset.StandardCharsets.UTF_8
-import java.util.concurrent.locks.ReentrantLock
 
 import sttp.ws.{WebSocketClosed, WebSocketFrame}
+
+import net.reactivecore.nativeio.Lock
 
 /**
  * Sends sttp's frames with `writer`, one thread at a time, and tracks the fragments of a message and the close frame.
@@ -14,7 +15,7 @@ import sttp.ws.{WebSocketClosed, WebSocketFrame}
  */
 private[websocket] final class OutgoingFrames(writer: FrameWriter, end: () => Unit) {
   // Serialises sending; guards `closeSent` and `inMessage`
-  private val lock      = new ReentrantLock()
+  private val lock      = Lock()
   private var closeSent = false
 
   // Whether a fragmented message is being sent
@@ -32,7 +33,7 @@ private[websocket] final class OutgoingFrames(writer: FrameWriter, end: () => Un
    * @throws InterruptedException
    *   when the thread is interrupted while another thread sends
    */
-  def send(frame: WebSocketFrame, closeReceived: Option[WebSocketFrame.Close]): Unit = locked {
+  def send(frame: WebSocketFrame, closeReceived: Option[WebSocketFrame.Close]): Unit = lock.lockedInterruptibly {
     if (closeSent) {
       throw WebSocketClosed(closeReceived)
     }
@@ -49,7 +50,7 @@ private[websocket] final class OutgoingFrames(writer: FrameWriter, end: () => Un
   }
 
   /** Answers a ping with `payload`, unless a close frame was sent; an interrupt ends the wait for another sender. */
-  def pong(payload: Array[Byte]): Unit = locked {
+  def pong(payload: Array[Byte]): Unit = lock.lockedInterruptibly {
     if (!closeSent) {
       write(Frame(fin = true, Opcode.Pong, payload))
     }
@@ -61,7 +62,7 @@ private[websocket] final class OutgoingFrames(writer: FrameWriter, end: () => Un
    */
   def closeOnce(payload: Array[Byte]): Unit = {
     try {
-      locked {
+      lock.lockedInterruptibly {
         if (!closeSent) {
           closeSent = true
           write(Frame(fin = true, Opcode.Close, payload))
@@ -90,15 +91,6 @@ private[websocket] final class OutgoingFrames(writer: FrameWriter, end: () => Un
       case e: Throwable =>
         end()
         throw e
-    }
-  }
-
-  private def locked[A](body: => A): A = {
-    lock.lockInterruptibly()
-    try {
-      body
-    } finally {
-      lock.unlock()
     }
   }
 }

@@ -1,15 +1,14 @@
 package net.reactivecore.nativeio.http.client
 
-import java.util.concurrent.locks.ReentrantLock
 import scala.annotation.tailrec
 import scala.concurrent.duration.Deadline
 
-import net.reactivecore.nativeio.Deadlines
+import net.reactivecore.nativeio.{Deadlines, Lock}
 
 /** Keeps the connections of an [[HttpClient]] within its limits. Thread-safe. */
 private[client] final class ConnectionPool(options: HttpClientOptions) extends AutoCloseable {
-  private val lock    = new ReentrantLock()
-  private val changed = lock.newCondition()
+  private val lock    = Lock()
+  private val changed = lock.newSignal()
 
   // Guarded by lock; together, these are the connections that count for the limits
   private var idle       = List.empty[PooledConnection] // The one used last comes first
@@ -33,13 +32,7 @@ private[client] final class ConnectionPool(options: HttpClientOptions) extends A
    *   when the pool is closed
    */
   def acquire(origin: Origin, deadline: Option[Deadline], fresh: Boolean): PooledConnection = {
-    lock.lockInterruptibly()
-    val existing   =
-      try {
-        claim(origin, deadline, fresh)
-      } finally {
-        lock.unlock()
-      }
+    val existing   = lock.lockedInterruptibly(claim(origin, deadline, fresh))
     val connection = existing.getOrElse(open(origin, deadline))
     connection.setDeadline(deadline)
     connection
@@ -47,7 +40,7 @@ private[client] final class ConnectionPool(options: HttpClientOptions) extends A
 
   /** Takes a connection back: keeps it for the next request if it can take one, and closes it otherwise. */
   def release(connection: PooledConnection): Unit = {
-    locked {
+    lock.locked {
       borrowed -= connection
       if (!closed && connection.isReusable) {
         connection.markIdle()
@@ -55,17 +48,17 @@ private[client] final class ConnectionPool(options: HttpClientOptions) extends A
       } else {
         connection.close()
       }
-      changed.signalAll()
+      changed.sendAll()
     }
   }
 
   /** Closes all connections; later calls of `acquire` fail, and running ones at the latest once they are connected. */
   def close(): Unit = {
-    locked {
+    lock.locked {
       closed = true
       (idle ++ borrowed).foreach(_.close())
       idle = Nil
-      changed.signalAll()
+      changed.sendAll()
     }
   }
 
@@ -84,7 +77,7 @@ private[client] final class ConnectionPool(options: HttpClientOptions) extends A
         connecting ::= origin
         None
       case None                                        =>
-        awaitChange(deadline)
+        changed.await(deadline)
         claim(origin, deadline, fresh)
     }
   }
@@ -116,23 +109,16 @@ private[client] final class ConnectionPool(options: HttpClientOptions) extends A
     unwanted.foreach(_.close())
   }
 
-  private def awaitChange(deadline: Option[Deadline]): Unit = {
-    deadline match {
-      case Some(limit) => changed.awaitNanos(limit.timeLeft.toNanos): Unit
-      case None        => changed.await()
-    }
-  }
-
   /** Opens a connection in its reserved place, and gives up the place when that fails. */
   private def open(origin: Origin, deadline: Option[Deadline]): PooledConnection = {
     var opened = Option.empty[PooledConnection]
     try {
       opened = Some(PooledConnection.open(origin, deadline, options))
     } finally {
-      locked {
+      lock.locked {
         connecting = connecting.diff(List(origin))
         borrowed ++= opened
-        changed.signalAll()
+        changed.sendAll()
       }
     }
     opened.filter(_ => isOpen).getOrElse {
@@ -141,7 +127,7 @@ private[client] final class ConnectionPool(options: HttpClientOptions) extends A
     }
   }
 
-  private def isOpen: Boolean = locked(!closed)
+  private def isOpen: Boolean = lock.locked(!closed)
 
   private def checkOpen(): Unit = {
     if (closed) {
@@ -150,13 +136,4 @@ private[client] final class ConnectionPool(options: HttpClientOptions) extends A
   }
 
   private def closedException(): IllegalStateException = new IllegalStateException("The client is closed")
-
-  private def locked[A](body: => A): A = {
-    lock.lock()
-    try {
-      body
-    } finally {
-      lock.unlock()
-    }
-  }
 }
