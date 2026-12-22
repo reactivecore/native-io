@@ -69,19 +69,41 @@ class NativeIoSyncBackendSpec extends munit.FunSuite {
     }
   }
 
-  test("follows redirects unless the request says otherwise") {
+  test("follows redirects as the request says") {
     val handler: HttpHandler = (connection, request, response) => {
-      if (request.head.target == "/old") {
-        response.write(ResponseHead(StatusCode.Found, Seq(Header(HeaderNames.Location, "/new"))))
-      } else {
-        describe.handle(connection, request, response)
+      request.head.target match {
+        case "/old"  => response.write(ResponseHead(StatusCode.Found, Seq(Header(HeaderNames.Location, "/new"))))
+        case "/loop" => response.write(ResponseHead(StatusCode.Found, Seq(Header(HeaderNames.Location, "/loop"))))
+        case _       => describe.handle(connection, request, response)
       }
     }
     withBackend(handler) { (backend, server) =>
       val request = basicRequest.get(server.addPath("old"))
       assertEquals(request.send(backend).body, Right("GET /new - "))
       assertEquals(request.followRedirects(false).send(backend).code, StatusCode.Found)
-      assertEquals(request.maxRedirects(0).send(backend).code, StatusCode.Found)
+      val post    = basicRequest.body("x").post(server.addPath("old")).response(asStringAlways)
+      assertEquals(post.send(backend).body, "POST /new text/plain; charset=utf-8 x")
+      assertEquals(post.redirectToGet(true).send(backend).body, "GET /new - ")
+      assertEquals(post.put(server.addPath("old")).redirectToGet(true).send(backend).body, "GET /new - ")
+      val loop    = basicRequest.get(server.addPath("loop")).maxRedirects(3)
+      assertEquals(intercept[SttpClientException.TooManyRedirectsException](loop.send(backend)).redirects, 3)
+    }
+  }
+
+  test("sends a file body again after a redirect, but no input stream") {
+    val file                 = Files.write(Files.createTempFile("sttp", ".txt"), "file".getBytes)
+    val handler: HttpHandler = (connection, request, response) => {
+      if (request.head.target == "/old") {
+        readAll(request.body)
+        response.write(ResponseHead(StatusCode.Found, Seq(Header(HeaderNames.Location, "/new"))))
+      } else {
+        describe.handle(connection, request, response)
+      }
+    }
+    withBackend(handler) { (backend, server) =>
+      val post = basicRequest.post(server.addPath("old")).response(asStringAlways)
+      assertEquals(post.body(file).send(backend).body, "POST /new application/octet-stream file")
+      assertEquals(post.body(new ByteArrayInputStream("stream".getBytes)).send(backend).code, StatusCode.Found)
     }
   }
 
@@ -100,6 +122,13 @@ class NativeIoSyncBackendSpec extends munit.FunSuite {
       val request = basicRequest.get(server)
       intercept[SttpClientException.ReadException](request.send(backend))
       assertEquals(request.disableAutoDecompression.send(backend).body, Right("zipped"))
+    }
+  }
+
+  test("an empty Content-Encoding is no encoding") {
+    val head = ResponseHead(StatusCode.Ok, Seq(Header(HeaderNames.ContentEncoding, "")))
+    withBackend((_, _, response) => response.write(head, "plain".getBytes)) { (backend, server) =>
+      assertEquals(basicRequest.get(server).send(backend).body, Right("plain"))
     }
   }
 

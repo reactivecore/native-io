@@ -10,14 +10,14 @@ import sttp.shared.Identity
 
 import net.reactivecore.nativeio.http
 import net.reactivecore.nativeio.http.ResponseHead
-import net.reactivecore.nativeio.http.client.{ClientRequest, HttpClient, HttpClientOptions}
+import net.reactivecore.nativeio.http.client.{ClientRequest, HttpClient, HttpClientOptions, RedirectRules}
 
 /**
  * Creates sttp backends that send requests with an [[HttpClient]].
  *
- * The `readTimeout`, `followRedirects` and `maxRedirects` of a request replace the client's `requestTimeout` and
- * `maxRedirects`; the `history` of a response stays empty. A compressed response fails with a
- * `SttpClientException.ReadException` unless the request has `disableAutoDecompression`; a request with
+ * The `readTimeout`, `followRedirects`, `maxRedirects` and `redirectToGet` of a request replace the client's
+ * `requestTimeout` and its handling of redirects; the `history` of a response stays empty. A compressed response fails
+ * with a `SttpClientException.ReadException` unless the request has `disableAutoDecompression`; a request with
  * `compressRequestBody` fails with an `UnsupportedOperationException`.
  */
 object NativeIoSyncBackend {
@@ -43,6 +43,9 @@ object NativeIoSyncBackend {
    *   the backend
    */
   def usingClient(client: HttpClient): SyncBackend = new NativeIoSyncBackend(client, closesClient = false)
+
+  /** The methods that `redirectToGet` turns into a `GET` after `301` or `302`. */
+  private val RedirectToGet: Set[Method] = Set(Method.POST, Method.PUT)
 }
 
 private final class NativeIoSyncBackend(client: HttpClient, closesClient: Boolean) extends SyncBackend {
@@ -68,8 +71,15 @@ private final class NativeIoSyncBackend(client: HttpClient, closesClient: Boolea
       case finite: FiniteDuration => Some(finite)
       case _                      => None
     }
-    val redirects       = if (request.options.followRedirects) request.options.maxRedirects else 0
-    client.send(ClientRequest(request.method, request.uri, headers, body), timeout, redirects) { response =>
+    val options         = request.options
+    val rules           = RedirectRules(
+      max = if (options.followRedirects) options.maxRedirects else 0,
+      toGet = if (options.redirectToGet) NativeIoSyncBackend.RedirectToGet else Set.empty
+    )
+    client.send(ClientRequest(request.method, request.uri, headers, body), timeout, rules) { (response, unfollowed) =>
+      if (unfollowed && options.followRedirects) {
+        throw new SttpClientException.TooManyRedirectsException(request, options.maxRedirects)
+      }
       receive(request, response)
     }
   }
@@ -93,8 +103,9 @@ private final class NativeIoSyncBackend(client: HttpClient, closesClient: Boolea
     val isEmpty = request.method == Method.HEAD ||
       received.status == StatusCode.NoContent || received.status == StatusCode.NotModified
     if (request.options.decompressResponseBody && !isEmpty) {
-      received.header(HeaderNames.ContentEncoding).filterNot(_.equalsIgnoreCase("identity")).foreach { encoding =>
-        throw new UnsupportedEncodingException(s"Unsupported encoding: $encoding")
+      val encoding = received.header(HeaderNames.ContentEncoding).map(_.trim)
+      encoding.filterNot(value => value.isEmpty || value.equalsIgnoreCase("identity")).foreach { compressed =>
+        throw new UnsupportedEncodingException(s"Unsupported encoding: $compressed")
       }
     }
   }

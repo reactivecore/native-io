@@ -114,7 +114,9 @@ class HttpClientSpec extends munit.FunSuite {
       val running = new Fork(fetch(client, ClientRequest(Method.GET, server)))
       awaitOpen(arrived)
       intercept[SocketTimeoutException] {
-        client.send(ClientRequest(Method.GET, server), Some(50.millis), maxRedirects = 0)(_ => ())
+        client.send(ClientRequest(Method.GET, server), Some(50.millis), RedirectRules(max = 0, toGet = Set.empty))(
+          (_, _) => ()
+        )
       }
       answer.countDown()
       assert(running.join().isRight)

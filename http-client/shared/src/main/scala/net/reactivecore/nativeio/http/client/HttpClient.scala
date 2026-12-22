@@ -24,13 +24,13 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
    * Sends `request` over a pooled connection and hands the response to `handle`; the connection goes back to the pool
    * afterwards. It is closed instead when `handle` leaves a part of the body unread.
    *
-   * Waits for a connection while the limits of the client are reached. An idempotent request whose body is not a stream
+   * Waits for a connection while the limits of the client are reached. An idempotent request whose body is repeatable
    * is sent a second time, over a new connection, when a connection used before ends without a response.
    *
    * Follows up to `maxRedirects` of the options: after `303`, and after `301` or `302` to a `POST`, with a `GET`
    * without body; otherwise with the same method and body. A request to another origin leaves out `Host` and the
-   * credentials. A redirect that is not followed, also one that would send a stream body a second time, is the
-   * response.
+   * credentials. A redirect is the response when it is not followed: past `maxRedirects`, or when following it would
+   * send a body that is not repeatable a second time.
    *
    * @param request
    *   the request
@@ -50,14 +50,18 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
    *   when the thread is interrupted
    */
   def send[T](request: ClientRequest)(handle: Response => T): T = {
-    send(request, options.requestTimeout, options.maxRedirects)(handle)
+    val rules = RedirectRules(max = options.maxRedirects, toGet = Set(Method.POST))
+    send(request, options.requestTimeout, rules)((response, _) => handle(response))
   }
 
-  /** Sends `request` as the public `send`, with `timeout` and `maxRedirects` in place of those in the options. */
-  private[nativeio] def send[T](request: ClientRequest, timeout: Option[FiniteDuration], maxRedirects: Int)(
-      handle: Response => T
+  /**
+   * Sends `request` as the public `send`, with `timeout` and `rules` in place of the options; `handle` also receives
+   * whether the response is a redirect that the limit of `rules` left unfollowed.
+   */
+  private[nativeio] def send[T](request: ClientRequest, timeout: Option[FiniteDuration], rules: RedirectRules)(
+      handle: (Response, Boolean) => T
   ): T = {
-    follow(request, timeout.map(_.fromNow), maxRedirects, handle)
+    follow(request, timeout.map(_.fromNow), rules, rules.max, handle)
   }
 
   /**
@@ -66,21 +70,27 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
    */
   def close(): Unit = pool.close()
 
-  /** Sends `request`, follows up to `redirectsLeft` redirects, and hands the last response to `handle`. */
+  /**
+   * Sends `request`, follows up to `redirectsLeft` redirects, and hands the last response to `handle`, along with
+   * whether it is a redirect left unfollowed.
+   */
   @tailrec
   private def follow[T](
       request: ClientRequest,
       deadline: Option[Deadline],
+      rules: RedirectRules,
       redirectsLeft: Int,
-      handle: Response => T
+      handle: (Response, Boolean) => T
   ): T = {
     val origin  = Origin.of(request.uri)
     val outcome = attempt(origin, request.head, request.body, deadline, isRetry = false) { response =>
-      val next = if (redirectsLeft > 0) Redirects.next(request, response) else None
-      next.toLeft(handle(response))
+      Redirects.next(request, response, rules.toGet) match {
+        case Some(next) if redirectsLeft > 0 => Left(next)
+        case next                            => Right(handle(response, next.isDefined))
+      }
     }
     outcome match {
-      case Left(redirected) => follow(redirected, deadline, redirectsLeft - 1, handle)
+      case Left(redirected) => follow(redirected, deadline, rules, redirectsLeft - 1, handle)
       case Right(result)    => result
     }
   }
@@ -119,11 +129,8 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
       body: RequestBody,
       failure: IOException
   ): Boolean = {
-    val isStream = body match {
-      case _: RequestBody.Stream => true
-      case _                     => false
-    }
-    Method.isIdempotent(method) && !isStream && !http.responseBegun && !failure.isInstanceOf[SocketTimeoutException]
+    val isFresh = !http.responseBegun && !failure.isInstanceOf[SocketTimeoutException]
+    Method.isIdempotent(method) && body.isRepeatable && isFresh
   }
 
   /** Sends a request and reads the head of its response, also when the server stops reading the request. */
@@ -146,12 +153,22 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
 
   private def write(http: HttpClientConnection, head: RequestHead, body: RequestBody): Unit = {
     body match {
-      case RequestBody.Empty            => http.writeRequest(head)
-      case RequestBody.Bytes(bytes)     => http.writeRequest(head, bytes)
-      case RequestBody.Stream(_, write) =>
+      case RequestBody.Empty          => http.writeRequest(head)
+      case bytes: RequestBody.Bytes   => http.writeRequest(head, bytes.bytes)
+      case stream: RequestBody.Stream =>
         val writer = http.startRequest(head)
-        write(writer)
+        stream.write(writer)
         writer.finish()
     }
   }
 }
+
+/**
+ * How a request follows redirects.
+ *
+ * @param max
+ *   the most redirects to follow
+ * @param toGet
+ *   the methods that are followed with a `GET` after `301` or `302`
+ */
+private[nativeio] final case class RedirectRules(max: Int, toGet: Set[Method])
