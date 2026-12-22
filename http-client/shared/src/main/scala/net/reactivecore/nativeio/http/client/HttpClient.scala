@@ -29,8 +29,8 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
    *
    * Follows up to `maxRedirects` of the options: after `303`, and after `301` or `302` to a `POST`, with a `GET`
    * without body; otherwise with the same method and body. A request to another origin leaves out `Host` and the
-   * credentials. A redirect that is not followed, also one that would send a body that is not repeatable a second time,
-   * is the response.
+   * credentials. A redirect is the response when it is not followed: past `maxRedirects`, or when following it would
+   * send a body that is not repeatable a second time.
    *
    * @param request
    *   the request
@@ -153,11 +153,11 @@ final class HttpClient(options: HttpClientOptions = HttpClientOptions()) extends
 
   private def write(http: HttpClientConnection, head: RequestHead, body: RequestBody): Unit = {
     body match {
-      case RequestBody.Empty               => http.writeRequest(head)
-      case RequestBody.Bytes(bytes)        => http.writeRequest(head, bytes)
-      case RequestBody.Stream(_, write, _) =>
+      case RequestBody.Empty          => http.writeRequest(head)
+      case bytes: RequestBody.Bytes   => http.writeRequest(head, bytes.bytes)
+      case stream: RequestBody.Stream =>
         val writer = http.startRequest(head)
-        write(writer)
+        stream.write(writer)
         writer.finish()
     }
   }

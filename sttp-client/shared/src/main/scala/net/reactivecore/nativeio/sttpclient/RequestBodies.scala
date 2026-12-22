@@ -30,12 +30,12 @@ private object RequestBodies {
       case multipart: MultipartBody[?] =>
         val (boundary, typed) = Multipart.withBoundary(unsized)
         val repeatable        = !multipart.parts.exists(_.body.isInstanceOf[InputStreamBody])
-        (typed, RequestBody.Stream(None, writeParts(multipart.parts, boundary, _), repeatable))
+        (typed, RequestBody.Stream(None, writeParts(multipart.parts, boundary, _), isRepeatable = repeatable))
       case InputStreamBody(stream, _)  =>
         val declared = headers.find(_.is(HeaderNames.ContentLength)).flatMap(_.value.toLongOption)
         (unsized, RequestBody.Stream(declared, copy(stream, _)))
       case FileBody(file, _)           =>
-        (unsized, RequestBody.Stream(Some(file.size), writer => copy(file.openStream(), writer), repeatable = true))
+        (unsized, RequestBody.Stream(Some(file.size), writer => copy(file.openStream(), writer), isRepeatable = true))
       case other                       => (unsized, RequestBody.Bytes(bytes(other)))
     }
   }

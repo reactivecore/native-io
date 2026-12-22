@@ -73,7 +73,7 @@ class RedirectSpec extends munit.FunSuite {
 
   test("a repeatable stream body is sent again") {
     withClient(maxRedirects = 1) { (client, server) =>
-      val stream  = RequestBody.Stream(Some(1), writeAll(_, "x".getBytes), repeatable = true)
+      val stream  = RequestBody.Stream(Some(1), writeAll(_, "x".getBytes), isRepeatable = true)
       val request = ClientRequest(Method.POST, server.withWholePath("307/echo"), body = stream)
       assertEquals(fetch(client, request), (200, "POST /echo None None x"))
     }
