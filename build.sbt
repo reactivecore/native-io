@@ -150,7 +150,7 @@ lazy val sttpClient = crossProject(JVMPlatform, NativePlatform)
   .settings(
     name := "native-io-sttp-client",
     libraryDependencies ++= Seq(
-      "com.softwaremill.sttp.client4" %% "core"  % "4.1.6",
+      "com.softwaremill.sttp.client4" %% "core"  % "4.2.0",
       "org.scalameta"                 %% "munit" % "1.3.7" % Test
     )
   )
